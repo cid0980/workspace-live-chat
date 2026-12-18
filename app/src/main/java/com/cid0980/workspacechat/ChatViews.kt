@@ -24,6 +24,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -489,6 +490,86 @@ internal class SwipeRow(context: Context, color: Int, strokePx: Float) : LinearL
         arrow.alpha = (255 * (shift / trigger).coerceAtMost(1f)).toInt()
         arrow.setBounds(centre - size / 2, height / 2 - size / 2, centre + size / 2, height / 2 + size / 2)
         arrow.draw(canvas)
+    }
+}
+
+/**
+ * The message area, watching for a sideways drag that switches chats: a drag to the left opens the next
+ * chat, a drag to the right the one before it. What sits where the touch began decides what the drag may
+ * do — a code box keeps its own sideways scroll, a message line keeps its drag-to-answer — and a drag that
+ * starts at the left edge always goes back, so the way to the chat before is never held by the message under it.
+ */
+internal class ChatSwipe(
+    context: Context,
+    private val edge: Float,
+    private val onPrevious: () -> Unit,
+    private val onNext: () -> Unit
+) : FrameLayout(context) {
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+    /** -1 for the next chat, 1 for the one before, 0 while the drag has not chosen. */
+    private var armed = 0
+    private var allowNext = true
+    private var allowPrevious = true
+
+    /** Whether a message line or a code box sits under the touch, so each keeps the gesture it already had. */
+    private fun claimersAt(x: Float, y: Float): BooleanArray {
+        val found = booleanArrayOf(false, false)
+        fun walk(view: View, vx: Float, vy: Float) {
+            if (vx < 0 || vy < 0 || vx >= view.width || vy >= view.height) return
+            if (view is SwipeRow) found[0] = true
+            if (view is HorizontalScrollView) found[1] = true
+            if (view is ViewGroup) {
+                val px = vx + view.scrollX
+                val py = vy + view.scrollY
+                for (i in 0 until view.childCount) {
+                    val child = view.getChildAt(i)
+                    if (child.visibility == View.GONE) continue
+                    walk(child, px - child.left, py - child.top)
+                }
+            }
+        }
+        walk(this, x, y)
+        return found
+    }
+
+    /** The same sideways test the message line uses, so the two gestures let go of the touch alike. */
+    private fun side(event: MotionEvent): Int {
+        val dx = event.x - downX
+        val adx = kotlin.math.abs(dx)
+        if (adx <= slop * 1.5f || adx <= 2 * kotlin.math.abs(event.y - downY)) return 0
+        return if (dx < 0) { if (allowNext) -1 else 0 } else { if (allowPrevious) 1 else 0 }
+    }
+
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x; downY = event.y; armed = 0
+                val found = claimersAt(event.x, event.y)
+                allowNext = !found[1]
+                allowPrevious = !found[0] || event.x <= edge
+            }
+            MotionEvent.ACTION_MOVE -> if (armed == 0) {
+                armed = side(event)
+                if (armed != 0) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+        }
+        return armed != 0
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x; downY = event.y; armed = 0
+            }
+            MotionEvent.ACTION_UP -> {
+                when (armed) { -1 -> onNext(); 1 -> onPrevious() }
+                armed = 0
+            }
+            MotionEvent.ACTION_CANCEL -> armed = 0
+        }
+        return true
     }
 }
 

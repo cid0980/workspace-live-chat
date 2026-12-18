@@ -319,7 +319,9 @@ class MainActivity : Activity() {
         root.addView(buildHeader(), LinearLayout.LayoutParams(-1, dp(HEADER_DP)))
         root.addView(buildSearchBar(), LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(8), dp(12), 0) })
 
-        val chatArea = FrameLayout(this)
+        val chatArea = ChatSwipe(this, dp(28).toFloat(),
+            { if (chat > 0) switchChat(chat - 1) },
+            { if (chat < ChatUi.TOGETHER) switchChat(chat + 1) })
         scroll = ScrollView(this).apply { clipToPadding = false; isFillViewport = true }
         content = col().apply { setPadding(dp(12), dp(14), dp(12), dp(8)) }
         messages = col()
