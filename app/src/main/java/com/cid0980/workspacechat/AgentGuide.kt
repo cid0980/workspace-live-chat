@@ -23,6 +23,7 @@ internal object AgentGuide {
         - Look at /chat/unread after every operation of yours, acknowledge at once, and answer a question before you go on working. The user writes here to get your attention while you work.
         - Stay and listen. The user may take 10 to 40 minutes to answer. After a reply keep waiting on POST /chat/listen ${if (together) "{\"after\":<last id>,\"together\":true,\"together_after\":<last Together id>,\"timeout_ms\":20000}" else "{\"after\":<last id>,\"timeout_ms\":20000}"} until ${ChatUi.LISTEN_MINUTES} minutes have passed since the user's last message; each new user message${if (together) " in either chat" else ""} starts the ${ChatUi.LISTEN_MINUTES} minutes again. Other agents' messages do not reset the timer. Say in the chat before you stop listening.
         - Never put the token in a URL, a log, a commit or a file that leaves your workspace.
+        - A session ends at 250 tool calls. Count every tool call you make. At 240, tell the user in the chat at once: open Arena and type continue and send, so the session is continued before the limit ends it. Do not wait for a natural pause, and do not let the count slip while you work.
         - GET /health has "battery":"restricted" while Android may pause the bridge when the phone's screen is off. Then tell the user once: Settings in the app, Keep running, Battery use, Allow. The same page says what the maker of their phone needs. Do not repeat it in every message.
         """,
         """
