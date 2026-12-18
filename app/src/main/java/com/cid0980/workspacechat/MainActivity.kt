@@ -2206,6 +2206,7 @@ class MainActivity : Activity() {
     }
     override fun onResume() {
         super.onResume()
+        if (ChatService.historyCleared) { ChatService.historyCleared = false; recreate(); return }
         val settings = getSharedPreferences("settings", MODE_PRIVATE)
         val stale = settings.getBoolean("dark", false) != dark || settings.getBoolean(ChatUi.KEY_REPLY_BUBBLES, false) == plainReplies ||
             settings.getString(ChatUi.KEY_TEXT_SIZE, null) != textChoice ||

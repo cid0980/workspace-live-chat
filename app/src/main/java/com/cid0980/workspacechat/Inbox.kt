@@ -108,6 +108,12 @@ class Inbox(context: Context, chat: Int = 0) {
     }
     @Synchronized fun pending() = rows.count { it.getString("from") == "user" && !it.optBoolean("acknowledged") }
 
+    /** The user empties the chat: every message goes; the IDs keep counting so an agent's place stays honest. */
+    @Synchronized fun clear() { rows.clear(); save() }
+
+    /** How many messages the chat holds, for the row that offers to clear them. */
+    @Synchronized fun size() = rows.size
+
     private fun readBy(row: JSONObject): List<Int> =
         row.optJSONArray("read_by")?.let { list -> (0 until list.length()).map { list.getInt(it) } } ?: emptyList()
 

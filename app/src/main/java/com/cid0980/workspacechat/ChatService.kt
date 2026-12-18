@@ -38,6 +38,8 @@ class ChatService : Service() {
         /** The chat that is open in the app, or [ChatUi.TOGETHER]. */
         @Volatile var current = 0
             internal set
+        /** Set when the user emptied the chat that is open, so the chat draws itself again when it comes back. */
+        @Volatile var historyCleared = false
         /**
          * The chat whose agent the app speaks about: the one that is open, or while Together is open the one
          * that was open before it. The fields below, the widget and the bridge notification follow it.
@@ -288,6 +290,15 @@ class ChatService : Service() {
             val side = sides[chat]
             synchronized(side.unseen) { side.unseen.clear(); side.unseenCount = 0 }
             (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).apply { cancel(replyNotification(chat)); cancel(ADDRESS_NOTIFICATION) }
+            StatusWidget.refresh(context)
+        }
+
+        /** The user emptied [chat]: no reply of it is unseen, its reply notification goes, and the chat redraws when it comes back. */
+        fun historyEmptied(context: Context, chat: Int) {
+            val side = sides[chat]
+            synchronized(side.unseen) { side.unseen.clear(); side.unseenCount = 0 }
+            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(replyNotification(chat))
+            if (chat == current) historyCleared = true
             StatusWidget.refresh(context)
         }
 

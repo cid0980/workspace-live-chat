@@ -91,6 +91,7 @@ class SettingsActivity : Activity() {
         const val ABOUT = "about"
         const val DIAGNOSTICS = "diagnostics"
         const val ACTIVITY = "activity"
+        const val HISTORY = "history"
         /** A question the Connection page opens by itself, when a notification led here to ask it. */
         const val EXTRA_ASK = "ask"
         const val ASK_ROTATE = "rotate"
@@ -102,7 +103,7 @@ class SettingsActivity : Activity() {
         private val TITLES = mapOf(
             HOME to "Settings", APPEARANCE to "Appearance", NOTIFICATIONS to "Notifications", CONNECTION to "Connection",
             RUNNING to "Keep running", FILES to "Files", ATTACHMENTS to "Attachments", UPDATES to "Updates", ABOUT to "About",
-            DIAGNOSTICS to "Diagnostics", ACTIVITY to "Activity",
+            DIAGNOSTICS to "Diagnostics", ACTIVITY to "Activity", HISTORY to "Chat history",
         )
     }
 
@@ -352,6 +353,7 @@ class SettingsActivity : Activity() {
             ABOUT -> about()
             DIAGNOSTICS -> diagnostics()
             ACTIVITY -> activity()
+            HISTORY -> history()
             else -> home()
         }
         if (keepScroll > 0) list.post { list.scrollTo(0, keepScroll) }
@@ -495,6 +497,10 @@ class SettingsActivity : Activity() {
         }
         mark()
         caption("For the messages in the chat. Everything else follows the font size of the phone.")
+
+        val total = (0..ChatUi.TOGETHER).sumOf { ChatService.sharedInbox(this, it).size() }
+        section()
+        open("Chat history", if (total == 0) "No messages right now" else "$total ${if (total == 1) "message" else "messages"} in the four chats") { go(HISTORY) }
     }
 
     private fun notifications() {
@@ -790,6 +796,28 @@ class SettingsActivity : Activity() {
             if (it) "Asks GitHub once a day while the bridge is on" else "Off"
         })
         caption("A quiet notification, nothing more: it downloads nothing and installs nothing. Installing still needs your tap here.")
+    }
+
+    /** One Clear button per chat, each behind its own ask-first panel. */
+    private fun history() {
+        section()
+        for (chat in 0..ChatUi.TOGETHER) {
+            val name = ChatUi.chatName(chat)
+            val count = ChatService.sharedInbox(this, chat).size()
+            lateinit var row: Line
+            row = line("Clear $name history", if (count == 0) "No messages" else "${count} ${if (count == 1) "message" else "messages"}", glyph(IconDrawable.Kind.CLOSE, muted)) {
+                ask(row, "$name is emptied on its own. Tokens, settings and the activity list stay.", confirm = "Clear", cancel = "Keep", danger = true) {
+                    ChatService.sharedInbox(this, chat).clear()
+                    prefs.edit()
+                        .putLong(ChatUi.chatKey("reading_anchor", chat), 0L)
+                        .putLong(ChatUi.chatKey("caught_up_reply", chat), 0L)
+                        .apply()
+                    ChatService.historyEmptied(this, chat)
+                    show()
+                }
+            }
+        }
+        caption("Each chat is emptied separately. The agent keeps its token, your settings keep their values, and the Activity list is not touched.")
     }
 
     /** What the agent did with files, newest first. The list is only ever read here, and only cleared here. */
