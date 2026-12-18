@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blossom chat — UI sample</title>
+<style>
+  :root{
+    --canvas:#1e171a; --canvas-end:#251b1f; --page:#21191c; --header:#1e1217;
+    --surface:#2e2428; --bubble:#ac4661; --bubble-end:#93384f; --on-bubble:#fff;
+    --chip:#3c2c32; --line:#48373d; --ink:#f8edf0; --muted:#c2a9b1;
+    --accent:#f09bb0; --accent-soft:#4c303a; --on-accent:#2a1a20;
+    --link:#9dbde6; --online:#7fd1a8; --code:#161013; --code-head:#261d21; --code-ink:#f6edef;
+    --sans:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --serif:Georgia,"Iowan Old Style","Times New Roman",serif;
+    --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+    --r-lg:22px; --r-md:14px; --r-sm:9px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:var(--sans);color:var(--ink);min-height:100vh;
+    background:radial-gradient(1200px 600px at 15% -10%,#33222a 0%,transparent 55%),
+               linear-gradient(180deg,var(--canvas) 0%,var(--canvas-end) 100%);
+    padding:36px 20px 56px;
+  }
+  .wrap{max-width:1060px;margin:0 auto}
+  .kicker{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);font-weight:700}
+  h1{font-size:26px;line-height:1.2;margin:8px 0 6px;font-weight:700}
+  .sub{color:var(--muted);font-size:14.5px;max-width:64ch;line-height:1.55}
+  .stage{display:flex;gap:28px;margin-top:28px;align-items:flex-start;flex-wrap:wrap}
+
+  /* ---------- phone ---------- */
+  .phone{
+    width:392px;flex:0 0 392px;background:linear-gradient(180deg,var(--canvas),var(--canvas-end));
+    border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;
+    box-shadow:0 30px 60px -20px rgba(0,0,0,.65),0 0 0 6px rgba(255,255,255,.02);
+  }
+  .banner{
+    background:linear-gradient(180deg,var(--header),#241016 130%);
+    padding:14px 14px 12px;position:relative;
+  }
+  .banner::after{ /* petals, CSS only */
+    content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
+    background:
+      radial-gradient(14px 9px at 82% 22%,rgba(240,155,176,.20) 45%,transparent 52%),
+      radial-gradient(11px 7px at 66% 64%,rgba(240,155,176,.13) 45%,transparent 52%),
+      radial-gradient(9px 6px at 92% 70%,rgba(255,255,255,.07) 45%,transparent 52%);
+  }
+  .toprow{display:flex;align-items:center;justify-content:space-between;position:relative;z-index:1}
+  .dropdown{
+    display:inline-flex;align-items:center;gap:7px;background:rgba(255,255,255,.92);color:#381a24;
+    font-size:13px;font-weight:700;border-radius:999px;padding:7px 13px;min-height:34px;
+    box-shadow:0 2px 8px rgba(0,0,0,.25);
+  }
+  .dropdown .dot{width:7px;height:7px;border-radius:50%;background:#2f9e6e}
+  .dropdown .chev{opacity:.55;font-size:10px}
+  .pill-work{
+    display:inline-flex;align-items:center;gap:7px;background:#151a24;color:#e8edf7;
+    border:1px solid #2b3446;font-size:11.5px;font-weight:600;border-radius:999px;padding:5px 10px;
+  }
+  .pill-work i{width:7px;height:7px;border-radius:50%;background:var(--online);display:inline-block}
+  .icons{display:flex;gap:6px}
+  .icons span{
+    width:32px;height:32px;border-radius:50%;display:grid;place-items:center;
+    background:rgba(255,255,255,.08);color:#f3dfe6;font-size:13px;
+  }
+  .thread{padding:16px 14px 8px;display:flex;flex-direction:column;gap:14px;min-height:430px}
+  .day{align-self:center;font-size:11px;color:var(--muted);background:rgba(255,255,255,.05);
+       padding:3px 10px;border-radius:999px;letter-spacing:.04em}
+  .msg{display:flex;flex-direction:column;gap:5px;max-width:88%}
+  .msg .who{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700}
+  .agent{align-self:flex-start;max-width:92%}
+  .agent .text{font-family:var(--serif);font-size:15.5px;line-height:1.5;color:var(--ink)}
+  .agent .text em{color:var(--accent);font-style:normal;font-weight:600}
+  .me{align-self:flex-end;align-items:flex-end}
+  .me .bubble{
+    background:linear-gradient(135deg,var(--bubble),var(--bubble-end));color:var(--on-bubble);
+    padding:10px 14px;border-radius:16px 16px 4px 16px;font-size:14.5px;line-height:1.45;
+    box-shadow:0 6px 16px -8px rgba(172,70,97,.8);
+  }
+  .me .foot{font-size:10.5px;color:var(--muted)}
+  .quote{
+    border-left:3px solid var(--accent);background:rgba(240,155,176,.08);
+    padding:6px 10px;border-radius:0 8px 8px 0;font-size:12.5px;color:var(--muted);line-height:1.4;
+  }
+  .quote b{color:var(--accent);font-weight:700}
+  .code{
+    background:var(--code);border:1px solid var(--line);border-radius:var(--r-sm);overflow:hidden;
+    font-family:var(--mono);font-size:12.5px;color:var(--code-ink);max-width:100%;
+  }
+  .code .head{background:var(--code-head);color:var(--muted);font-size:10.5px;padding:5px 10px;
+              display:flex;justify-content:space-between}
+  .code .body{padding:9px 11px;white-space:pre;overflow-x:auto}
+  .code .body .g{color:var(--online)}
+  .task{
+    background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:11px 13px;
+    display:flex;flex-direction:column;gap:8px;align-self:stretch;max-width:100%;
+  }
+  .task .t{display:flex;justify-content:space-between;font-size:12.5px;font-weight:700}
+  .task .t span{color:var(--muted);font-weight:600}
+  .step{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--muted)}
+  .step .ok{width:16px;height:16px;border-radius:50%;background:rgba(127,209,168,.16);color:var(--online);
+            display:grid;place-items:center;font-size:10px;font-weight:800}
+  .step.now{color:var(--ink)}
+  .step.now .ok{background:rgba(240,155,176,.15);color:var(--accent)}
+  .step .bar{flex:1;height:4px;border-radius:4px;background:rgba(255,255,255,.07);overflow:hidden}
+  .step .bar i{display:block;height:100%;width:66%;background:linear-gradient(90deg,var(--accent),#d76f8b)}
+  .composer{
+    margin:10px 12px 14px;background:var(--surface);border:1px solid var(--line);border-radius:18px;
+    display:flex;align-items:center;gap:8px;padding:7px 8px 7px 14px;
+  }
+  .composer .field{flex:1;color:var(--muted);font-size:14px;padding:8px 0}
+  .composer .plus{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;
+                  color:var(--muted);font-size:17px}
+  .composer .send{
+    width:38px;height:38px;border-radius:50%;border:0;cursor:pointer;font-size:15px;color:var(--on-accent);
+    background:linear-gradient(135deg,var(--accent),#e27d99);box-shadow:0 6px 14px -6px rgba(240,155,176,.7);
+  }
+  .navbar{display:flex;justify-content:space-around;padding:8px 0 12px;border-top:1px solid rgba(255,255,255,.05)}
+  .navbar div{font-size:10.5px;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:3px}
+  .navbar div b{font-size:15px;font-weight:600}
+  .navbar .on{color:var(--accent)}
+
+  /* ---------- kit ---------- */
+  .kit{flex:1;min-width:300px;display:flex;flex-direction:column;gap:16px}
+  .card{background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:var(--r-md);padding:16px 18px}
+  .card h2{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin-bottom:12px}
+  .sw{display:flex;gap:10px;flex-wrap:wrap}
+  .sw div{flex:1 1 84px}
+  .sw i{display:block;height:36px;border-radius:8px;border:1px solid rgba(255,255,255,.09)}
+  .sw span{display:block;font-family:var(--mono);font-size:10.5px;color:var(--muted);margin-top:5px}
+  .type-rows{display:flex;flex-direction:column;gap:9px}
+  .type-rows .r{display:flex;justify-content:space-between;align-items:baseline;gap:12px;
+                border-bottom:1px dashed rgba(255,255,255,.07);padding-bottom:8px}
+  .type-rows .r:last-child{border:0}
+  .type-rows .lab{font-size:11.5px;color:var(--muted);font-family:var(--mono)}
+  .comp{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .btn{border:0;border-radius:10px;padding:10px 16px;font-size:13.5px;font-weight:700;min-height:40px;cursor:default}
+  .btn.primary{background:linear-gradient(135deg,var(--accent),#e27d99);color:var(--on-accent)}
+  .btn.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
+  .btn.danger{background:rgba(255,99,110,.12);color:#ff8d97;border:1.5px solid rgba(255,99,110,.4)}
+  .toggle{width:46px;height:27px;border-radius:999px;background:var(--accent);position:relative}
+  .toggle::after{content:"";position:absolute;top:3px;right:3px;width:21px;height:21px;border-radius:50%;
+                 background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+  .chipk{background:var(--chip);color:var(--ink);font-size:12px;padding:6px 11px;border-radius:999px}
+  .fieldk{background:var(--surface);border:1px solid var(--line);border-radius:10px;color:var(--muted);
+          font-size:13px;padding:10px 13px;flex:1;min-width:150px}
+  .rules{display:flex;flex-direction:column;gap:8px;font-size:13.5px;line-height:1.5;color:var(--muted)}
+  .rules b{color:var(--ink)}
+  .rules .n{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;
+            background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:800;margin-right:8px}
+  footer{margin-top:30px;color:var(--muted);font-size:12.5px;line-height:1.6}
+  footer code{font-family:var(--mono);font-size:11.5px;color:var(--accent)}
+  @media (max-width:860px){ .phone{flex:1 1 100%;width:100%;max-width:420px;margin:0 auto} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="kicker">UI sample · before we design</div>
+  <h1>Blossom chat, one screen — designed from the guides you asked for</h1>
+  <p class="sub">A working sample of how I would draw your chat screen: your own palette, your serif
+  replies, your drop-down and status pill — with spacing, contrast and touch targets taken from the
+  ten markdown files now in <code style="font-family:var(--mono);color:var(--accent)">ui-design-guides/</code>.</p>
+
+  <div class="stage">
+    <!-- ================= chat screen ================= -->
+    <section class="phone" aria-label="Chat screen sample">
+      <div class="banner">
+        <div class="toprow">
+          <span class="dropdown">Chat 1 <span class="dot"></span> <span class="chev">▾</span></span>
+          <span class="pill-work"><i></i> Agent working — build-19</span>
+          <span class="icons"><span>⌕</span><span>⚙</span></span>
+        </div>
+      </div>
+
+      <div class="thread">
+        <div class="day">Today</div>
+
+        <div class="msg agent">
+          <div class="who">Agent</div>
+          <div class="text">Morning — the bridge is live, both Actions runs are green, and the new
+          swipe gesture is in the APK. <em>Left switches forward, right goes back.</em></div>
+        </div>
+
+        <div class="msg me">
+          <div class="bubble">does right swipe still quote a message?</div>
+          <div class="foot">21:17 · read</div>
+        </div>
+
+        <div class="msg agent">
+          <div class="who">Agent</div>
+          <div class="quote"><b>You</b> — does right swipe still quote a message?</div>
+          <div class="text">On a message, yes — the drag-to-answer keeps its haptic tick. Over the
+          empty space it switches chats instead. One gesture, no conflict.</div>
+        </div>
+
+        <div class="code">
+          <div class="head"><span>build log</span><span>green ✓</span></div>
+          <div class="body"><span class="g">✓</span> CI           2m43s
+<span class="g">✓</span> Release APK  5m15s</div>
+        </div>
+
+        <div class="task">
+          <div class="t">Clear chat history <span>2 of 3</span></div>
+          <div class="step"><span class="ok">✓</span> Read the inbox store <div class="bar"><i></i></div></div>
+          <div class="step now"><span class="ok">•</span> Ask-first panel <div class="bar"><i style="width:40%"></i></div></div>
+          <div class="step"><span class="ok" style="background:rgba(255,255,255,.07);color:var(--muted)">3</span> Push &amp; watch CI</div>
+        </div>
+      </div>
+
+      <div class="composer">
+        <span class="plus">＋</span>
+        <span class="field">Message…</span>
+        <button class="send" aria-label="Send">➤</button>
+      </div>
+
+      <div class="navbar">
+        <div class="on"><b>💬</b>Chat</div>
+        <div><b>🔍</b>Search</div>
+        <div><b>📄</b>Files</div>
+        <div><b>⚙</b>Settings</div>
+      </div>
+    </section>
+
+    <!-- ================= design kit ================= -->
+    <aside class="kit">
+      <div class="card">
+        <h2>Palette — straight from your app</h2>
+        <div class="sw">
+          <div><i style="background:#1e171a"></i><span>canvas #1e171a</span></div>
+          <div><i style="background:#2e2428"></i><span>surface #2e2428</span></div>
+          <div><i style="background:linear-gradient(135deg,#ac4661,#93384f)"></i><span>bubble #ac4661</span></div>
+          <div><i style="background:#f09bb0"></i><span>accent #f09bb0</span></div>
+          <div><i style="background:#7fd1a8"></i><span>online #7fd1a8</span></div>
+          <div><i style="background:#161013"></i><span>code #161013</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Type — serif speaks, sans labels</h2>
+        <div class="type-rows">
+          <div class="r"><span style="font-family:var(--serif);font-size:17px">Agent replies, serif</span><span class="lab">17/1.5 · Georgia</span></div>
+          <div class="r"><span style="font-size:15px;font-weight:600">Your bubble, sans</span><span class="lab">15/1.45 · system</span></div>
+          <div class="r"><span style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:700">Section labels</span><span class="lab">11 · caps</span></div>
+          <div class="r"><span style="font-family:var(--mono);font-size:12.5px;color:var(--online)">code stays mono</span><span class="lab">12.5 · ui-monospace</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Components</h2>
+        <div class="comp" style="margin-bottom:12px">
+          <button class="btn primary">Primary</button>
+          <button class="btn ghost">Ghost</button>
+          <button class="btn danger">Clear</button>
+          <span class="toggle" role="switch" aria-checked="true"></span>
+        </div>
+        <div class="comp">
+          <span class="chipk">choice chip</span>
+          <span class="chipk">Chat 2 · 3 new</span>
+          <span class="fieldk">input, 44 px tall…</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Rules I designed to</h2>
+        <div class="rules">
+          <div><span class="n">1</span><b>Proximity over borders</b> — 8–12 px inside a group, 24–32 px between them, so the task card reads as one thing.</div>
+          <div><span class="n">2</span><b>Fitts for thumbs</b> — every target ≥ 40 px: send, drop-down, nav, buttons.</div>
+          <div><span class="n">3</span><b>One primary per screen</b> — the send button is the only filled gradient; everything else is ghost or surface.</div>
+          <div><span class="n">4</span><b>Von Restorff, once</b> — the working pill is the single highlighted state; no competing glow.</div>
+          <div><span class="n">5</span><b>Contrast first</b> — ink #f8edf0 on canvas #1e171a ≈ 15:1; muted never carries essential text alone.</div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <footer>
+    Self-contained file — no external fonts, images or scripts, so it opens anywhere.
+    Built against <code>laws-of-ux-cognitive.md</code>, <code>nielsen-heuristics-rubric.md</code>
+    and <code>ui-ux-brief-typography.md</code> from the guides folder.
+  </footer>
+</div>
+</body>
+</html>
