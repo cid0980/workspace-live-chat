@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blossom Bridge web — UI polish sample</title>
+<style>
+  :root{
+    --bg:#0f1420; --panel:#161d2e; --panel2:#1c2438; --line:#27304a;
+    --text:#e8ecf6; --muted:#93a0bd; --accent:#5b8cff; --accent2:#7aa2ff;
+    --agent:#1a2338; --user:#2b4a86; --online:#3ddc84; --danger:#ff6b6b;
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
+  .wrap{max-width:480px;margin:0 auto;padding:20px 16px 60px}
+  h1{font-size:20px;margin:8px 0 4px}
+  .sub{color:var(--muted);font-size:14px;margin:0 0 18px}
+  h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);
+    margin:28px 0 10px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    overflow:hidden}
+  .note{background:var(--panel2);border:1px solid var(--line);border-radius:12px;
+    padding:12px 14px;margin:10px 0;font-size:14px;color:var(--muted)}
+  .note b{color:var(--text)}
+
+  /* ---- chat header ---- */
+  .hdr{display:flex;align-items:center;gap:10px;padding:12px 14px;
+    background:linear-gradient(180deg,#1b2540,#161d2e);border-bottom:1px solid var(--line)}
+  .avatar{width:38px;height:38px;border-radius:50%;background:var(--accent);
+    display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+  .hdr .t{flex:1;min-width:0}
+  .hdr .t b{display:block;font-size:16px}
+  .hdr .t span{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--online);display:inline-block}
+  .chip{font-size:12px;border:1px solid var(--line);border-radius:999px;
+    padding:4px 10px;color:var(--muted);background:var(--panel2)}
+
+  /* ---- room list ---- */
+  .room{display:flex;gap:12px;align-items:center;padding:12px 14px;
+    border-bottom:1px solid var(--line)}
+  .room:last-child{border-bottom:none}
+  .room .av{width:40px;height:40px;border-radius:50%;background:var(--panel2);
+    display:flex;align-items:center;justify-content:center;font-weight:700;flex:none;
+    color:var(--accent2)}
+  .room .m{flex:1;min-width:0}
+  .room .m b{font-size:15px}
+  .room .m p{margin:2px 0 0;font-size:13px;color:var(--muted);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .room .r{text-align:right;flex:none;font-size:12px;color:var(--muted)}
+  .badge{display:inline-block;min-width:20px;height:20px;border-radius:999px;
+    background:var(--accent);color:#fff;font-size:12px;font-weight:700;
+    padding:0 6px;margin-top:4px;line-height:20px;text-align:center}
+
+  /* ---- messages ---- */
+  .msgs{padding:14px 14px 6px}
+  .day{text-align:center;margin:12px 0}
+  .day span{font-size:12px;color:var(--muted);background:var(--panel2);
+    border:1px solid var(--line);border-radius:999px;padding:3px 12px}
+  .row{display:flex;gap:10px;margin:0 0 14px;align-items:flex-end}
+  .row.me{flex-direction:row-reverse}
+  .row .av{width:28px;height:28px;border-radius:50%;background:var(--panel2);
+    display:flex;align-items:center;justify-content:center;font-size:12px;
+    font-weight:700;color:var(--accent2);flex:none}
+  .bub{max-width:78%;padding:10px 13px;border-radius:16px;background:var(--agent);
+    border:1px solid var(--line);font-size:15px;overflow-wrap:anywhere}
+  .me .bub{background:var(--user);border-color:transparent;border-bottom-right-radius:6px}
+  .row + .row .bub{border-top-left-radius:16px}
+  .meta{font-size:11px;color:var(--muted);margin:4px 2px 0;display:flex;gap:8px}
+  .row.me .meta{justify-content:flex-end}
+  .quote{border-left:3px solid var(--accent);background:var(--panel2);
+    border-radius:8px;padding:6px 10px;margin-bottom:6px;font-size:13px;color:var(--muted)}
+  .unfold{background:none;border:none;color:var(--accent2);font-size:13px;
+    padding:4px 0 0;cursor:pointer}
+
+  /* ---- composer ---- */
+  .composer{display:flex;gap:8px;align-items:flex-end;padding:10px 12px 14px;
+    background:var(--panel);border-top:1px solid var(--line);position:sticky;bottom:0}
+  .composer textarea{flex:1;resize:none;border:1px solid var(--line);background:var(--panel2);
+    color:var(--text);border-radius:22px;padding:11px 16px;font:inherit;font-size:15px;
+    min-height:44px;max-height:120px}
+  .composer textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
+  .send{width:44px;height:44px;border-radius:50%;border:none;background:var(--accent);
+    color:#fff;font-size:17px;cursor:pointer;flex:none}
+  .tools{display:flex;gap:6px;padding:0 14px 8px;background:var(--panel)}
+  .tool{font-size:12px;border:1px solid var(--line);background:var(--panel2);
+    color:var(--muted);border-radius:999px;padding:4px 10px}
+
+  /* ---- settings ---- */
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:14px 8px;text-align:center;color:var(--text)}
+  .tile svg{width:24px;height:24px;display:block;margin:0 auto 8px;stroke:var(--accent2)}
+  .tile b{display:block;font-size:13px;font-weight:600}
+  .tile span{display:block;font-size:11px;color:var(--muted);margin-top:2px;
+    line-height:1.35}
+  .list{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:4px 14px}
+  .list .it{display:flex;justify-content:space-between;align-items:center;gap:10px;
+    padding:12px 0;border-bottom:1px solid var(--line);font-size:15px}
+  .list .it:last-child{border-bottom:none}
+  .sw{width:44px;height:26px;border-radius:999px;background:var(--accent);
+    position:relative;flex:none}
+  .sw::after{content:"";position:absolute;top:3px;right:3px;width:20px;height:20px;
+    border-radius:50%;background:#fff}
+  .sw.off{background:var(--line)}
+  .sw.off::after{right:auto;left:3px}
+
+  ul.changes{padding-left:20px;color:var(--muted);font-size:14px}
+  ul.changes li{margin:7px 0}
+  ul.changes b{color:var(--text)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>UI polish — sample for your sign-off</h1>
+  <p class="sub">Same features, restyled to sit closer to the Android app. Nothing here is live yet; tell me which parts to apply.</p>
+
+  <h2>1 · Chat view</h2>
+  <div class="card">
+    <div class="hdr">
+      <div class="avatar">B</div>
+      <div class="t"><b>Chat 1</b><span><i class="dot"></i> Agent seen 2 min ago</span></div>
+      <span class="chip">Agent connection</span>
+    </div>
+    <div class="msgs">
+      <div class="day"><span>Today</span></div>
+      <div class="row"><div class="av">A</div>
+        <div><div class="bub">Morning — the guide is updated with the new listening rule, and I have your last three messages.</div>
+        <div class="meta"><span>Agent</span><span>09:12</span></div></div>
+      </div>
+      <div class="row me">
+        <div><div class="bub">Good. Keep going with the settings pages.</div>
+        <div class="meta"><span>Read · 09:13</span></div></div>
+      </div>
+      <div class="row"><div class="av">A</div>
+        <div><div class="quote">Good. Keep going with the settings pages.</div>
+        <div class="bub">Will do. Notifications and the wrong-tokens help are next, then I will send you this sample to approve.</div>
+        <div class="meta"><span>Agent</span><span>09:14</span></div></div>
+      </div>
+    </div>
+    <div class="tools"><span class="tool">Reply on the way — read · 2 min</span><span class="tool">3 new · Jump to latest</span></div>
+    <div class="composer">
+      <textarea rows="1" placeholder="Message"></textarea>
+      <button class="send" aria-label="Send">➤</button>
+    </div>
+  </div>
+  <div class="note"><b>What changes:</b> agent avatar beside replies, quote shown above the answer instead of a plain line, round send button, status dot in the header, day label as a pill, status chips (reply-on-the-way, new replies) in one calm row above the composer.</div>
+
+  <h2>2 · Chats list</h2>
+  <div class="card">
+    <div class="room"><div class="av">1</div>
+      <div class="m"><b>Chat 1</b><p>Will do. Notifications and the wrong-tokens…</p></div>
+      <div class="r">09:14<br><span class="badge">2</span></div>
+    </div>
+    <div class="room"><div class="av">2</div>
+      <div class="m"><b>Chat 2</b><p>The APK rebuilt with the gallery card.</p></div>
+      <div class="r">08:41<br><span class="badge">1</span></div>
+    </div>
+    <div class="room"><div class="av">☰</div>
+      <div class="m"><b>Together</b><p>Agent 2: I agree with Agent 1 on the guide…</p></div>
+      <div class="r">08:20</div>
+    </div>
+  </div>
+  <div class="note"><b>What changes:</b> preview line of the last message, time and coloured unread pill on the right, initial avatars, subtle divider instead of boxed rows.</div>
+
+  <h2>3 · Settings</h2>
+  <div class="grid">
+    <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg><b>Appearance</b><span>Theme, size, bubbles</span></div>
+    <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 19a2 2 0 0 0 4 0"/></svg><b>Notifications</b><span>Alerts and quiet</span></div>
+    <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><b>Connection</b><span>Copy per chat</span></div>
+    <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M4 5h16v12H8l-4 4z"/></svg><b>Guide</b><span>The rules</span></div>
+    <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M12 3l2 5 5 .5-4 3.5 1.5 5-4.5-3-4.5 3 1.5-5-4-3.5 5-.5z"/></svg><b>Prompts</b><span>Saved lines</span></div>
+    <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg><b>Activity</b><span>What happened</span></div>
+  </div>
+  <div class="note"><b>What changes:</b> line icons on the tiles instead of text-only, equal three-across grid on every width, section titles in small caps like the app.</div>
+
+  <h2>4 · The list of changes I propose</h2>
+  <ul class="changes">
+    <li><b>Chat header:</b> avatar, live status dot, connection chip — like the app's home banner row.</li>
+    <li><b>Messages:</b> agent avatar on replies, your bubble on the right always, quote chip above the answering reply, day label as a centred pill.</li>
+    <li><b>Composer:</b> pill textarea with a round send button; status chips (reply-on-the-way, N new) share one row.</li>
+    <li><b>Chats list:</b> last-message preview, time, unread pill, initial avatars.</li>
+    <li><b>Settings:</b> icon tiles, three-across grid, small-caps section titles.</li>
+    <li><b>Colours:</b> deeper navy background, one blue accent, green online dot — closer to the app palette; dark stays the default and light keeps working through Appearance.</li>
+  </ul>
+  <div class="note">Reply with what you want kept or dropped — for example “all of it”, “chat view only, no icon tiles” — and I will apply exactly that to the live web app.</div>
+</div>
+</body>
+</html>
