@@ -224,4 +224,14 @@ class ScreensTest {
         val settings = Robolectric.buildActivity(SettingsActivity::class.java).setup().visible().get(); idle(3000)
         save(settings.window.decorView, "settings-living")
     }
+
+    @Test fun plan() {
+        app.getSharedPreferences("settings", 0).edit().putString(Look.KEY, Look.DAY).commit()
+        Inbox(app, 3).add("user", "Talk about it first, then share the work")
+        TeamPlan.replace(app, org.json.JSONObject("""{"title":"Easier search","steps":[{"text":"Agree on what is missing","agent":2,"state":"done"},{"text":"Look through all four chats","agent":1,"state":"active"},{"text":"Tests for the new routes","agent":2,"state":"active"},{"text":"Look at every screen, by day and at night","agent":1},{"text":"Publish the new version"}]}"""))
+        ChatService.sides[0].lastAgentSeenMs = System.currentTimeMillis(); ChatService.sides[1].lastAgentSeenMs = System.currentTimeMillis()
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().visible().get(); idle()
+        activity.switchChat(3); idle(); val decor = activity.window.decorView; save(decor, "plan-closed")
+        (all(decor, { it is TextView && it.text.toString() == "Easier search" }).first().parent.parent as View).performClick(); idle(); save(decor, "plan-open")
+    }
 }
