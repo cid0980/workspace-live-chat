@@ -343,7 +343,15 @@ internal class ChatServer(
                         var msgs = mine()
                         var others = shared()
                         while (msgs.length() == 0 && others.length() == 0 && System.currentTimeMillis() < deadline) {
-                            Thread.sleep(200)
+                            val remaining = deadline - System.currentTimeMillis()
+                            if (remaining <= 0L) break
+                            try {
+                                synchronized(listenLock) {
+                                    listenLock.wait(minOf(remaining, 200L))
+                                }
+                            } catch (_: InterruptedException) {
+                                break
+                            }
                             msgs = mine()
                             others = shared()
                         }
@@ -377,6 +385,17 @@ internal class ChatServer(
             // Our own checks explain themselves, so an agent can correct the request instead of guessing.
             if (e is IllegalArgumentException || e is IllegalStateException) e.message?.let { error.put("detail", it.take(160)) }
             respond(Response.Status.BAD_REQUEST, error).apply { closeConnection(true) }
+        }
+    }
+
+    companion object {
+        private val listenLock = Object()
+
+        /** Wake any `/chat/listen` or `/together/listen` long-poll immediately. */
+        fun notifyListeners() {
+            synchronized(listenLock) {
+                listenLock.notifyAll()
+            }
         }
     }
 }
