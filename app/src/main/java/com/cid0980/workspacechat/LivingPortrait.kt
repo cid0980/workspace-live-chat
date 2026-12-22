@@ -2,6 +2,7 @@ package com.cid0980.workspacechat
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -28,9 +29,14 @@ internal class Living(val eyes: IntArray, sway: String, wave: String? = null, va
         return FloatArray(digits.length) { (digits[it] - '0') / 9f }
     }
 
-    /** The corners of the net [t] seconds into the motion, for a picture drawn [width] by [height] at 0, 0. */
-    fun net(t: Float, width: Float, height: Float, out: FloatArray) {
-        val turn = if (wave == null) 0f else waveAngle(t)
+    /**
+     * The corners of the net [t] seconds into the motion, for a picture drawn [width] by [height] at 0, 0. [touch] is
+     * how many seconds ago she was tapped.
+     */
+    fun net(t: Float, width: Float, height: Float, out: FloatArray, touch: Float = NEVER) {
+        val turn = if (wave == null) 0f else waveAngle(t) + .8f * waveAngle(minOf(touch, 4f) + 1f)
+        val gust = gust(touch)
+        val reach = REACH * width * minOf(MOST_WIND, wind(t) + .6f * gust)
         val turnCos = cos(turn)
         val turnSin = sin(turn)
         for (row in 0 until CORNERS) for (column in 0 until CORNERS) {
@@ -43,8 +49,10 @@ internal class Living(val eyes: IntArray, sway: String, wave: String? = null, va
             if (weight > 0f) {
                 // The motion runs down the hair: the tips follow later than the roots.
                 val phase = (2 * PI).toFloat() * t / SWAY_SECONDS - 3.4f * v - 1.2f * u
-                x += weight * REACH * width * (sin(phase) + .3f * sin(1.9f * phase + 1f))
-                y += weight * REACH * width * .35f * cos(phase)
+                x += weight * reach * (sin(phase) + .3f * sin(1.9f * phase + 1f))
+                y += weight * reach * .35f * cos(phase)
+                // A gust comes from the branch and leans everything to the other side.
+                x -= weight * REACH * width * .5f * gust
             }
             val turned = wave?.get(at) ?: 0f
             if (turned > 0f && turn != 0f) {
@@ -66,6 +74,20 @@ internal class Living(val eyes: IntArray, sway: String, wave: String? = null, va
         private const val SWAY_SECONDS = 3.6f
         private const val WAVE_EVERY = 9f
 
+        /** Longer ago than any reaction to a tap lasts. */
+        const val NEVER = 1000f
+        private const val MOST_WIND = 1.35f
+
+        /** How strong the wind is, about .3 to 1. Two rhythms that do not fit each other keep it from repeating. */
+        fun wind(t: Float): Float = .66f + .24f * sin(t * .57f) + .1f * sin(t * 1.31f + 1f)
+
+        /** The gust after a tap: there in a third of a second, gone after three. */
+        fun gust(touch: Float): Float = if (touch < 0f || touch >= 3f) 0f else {
+            val rise = min(1f, touch / .35f)
+            val fall = 1f - touch / 3f
+            rise * rise * (3f - 2f * rise) * fall * fall
+        }
+
         /** Three small waves of the hand every nine seconds, and rest between them. */
         fun waveAngle(t: Float): Float {
             val at = (t % WAVE_EVERY - 1f) / 2.4f
@@ -77,16 +99,15 @@ internal class Living(val eyes: IntArray, sway: String, wave: String? = null, va
         fun blink(t: Float): Float {
             val round = (t / 4.2f).toInt()
             val at = t - round * 4.2f - 2f
-            fun once(from: Float): Float {
-                val p = at - from
-                return when {
-                    p < 0f || p >= .28f -> 0f
-                    p < .08f -> p / .08f
-                    p < .14f -> 1f
-                    else -> 1f - (p - .14f) / .14f
-                }
-            }
-            return if (round % 3 == 2) maxOf(once(0f), once(.36f)) else once(0f)
+            return if (round % 3 == 2) maxOf(shut(at), shut(at - .36f)) else shut(at)
+        }
+
+        /** One blink, [p] seconds after it began. */
+        fun shut(p: Float): Float = when {
+            p < 0f || p >= .28f -> 0f
+            p < .08f -> p / .08f
+            p < .14f -> 1f
+            else -> 1f - (p - .14f) / .14f
         }
 
         fun forChat(chat: Int): Living = when (chat) {
@@ -171,6 +192,14 @@ internal class LivingPortrait(context: Context, private val art: Bitmap, private
 
     private var since = 0L
     private var seconds = 0f
+    private var touchedAt = -Living.NEVER
+
+    /** She answers a tap: a gust of wind with petals, a blink, and a wave where she can wave. */
+    fun touch(): Boolean {
+        if (!moving || seconds - touchedAt in 0f..2.4f) return false
+        touchedAt = seconds
+        return true
+    }
 
     /** Whether she moves. Stopping keeps the moment she is in, so going on does not jump. */
     var moving = false
@@ -204,10 +233,11 @@ internal class LivingPortrait(context: Context, private val art: Bitmap, private
         canvas.save()
         // She stands at the end of her place, on its lower edge.
         canvas.translate(width - paddingRight - w, height - paddingBottom - h)
-        if (withPetals) petals(canvas, w, h)
-        living.net(seconds, w, h, net)
+        val touch = (seconds - touchedAt).let { if (it < 0f) Living.NEVER else it }
+        if (withPetals) { petals(canvas, w, h); gustPetals(canvas, w, h, touch) }
+        living.net(seconds, w, h, net, touch)
         canvas.drawBitmapMesh(art, Living.CELLS, Living.CELLS, net, 0, null, 0, paint)
-        val closed = Living.blink(seconds)
+        val closed = maxOf(Living.blink(seconds), Living.shut(touch - .2f))
         if (closed > 0f) {
             val part = w / artWidth
             eyes.set(living.eyes[0] * part, living.eyes[1] * part, living.eyes[2] * part, living.eyes[3] * part)
@@ -233,9 +263,38 @@ internal class LivingPortrait(context: Context, private val art: Bitmap, private
         }
     }
 
-    private companion object {
-        const val FRAME_MS = 33L
-        const val PETALS = 5
-        const val PETAL = 0xFFF7B0C4.toInt()
+    /** The petals a gust brings: they cross behind her from the branch, each at its own height and speed. */
+    private fun gustPetals(canvas: Canvas, w: Float, h: Float, touch: Float) {
+        petalPaint.color = PETAL
+        for (i in 0 until GUST_PETALS) {
+            val way = (touch - i * .07f) / (1.5f + (i * 7 % 5) * .22f)
+            if (way <= 0f || way >= 1f) continue
+            petalPaint.alpha = (235 * min(1f, min(way * 8f, (1f - way) * 3f))).toInt()
+            canvas.save()
+            canvas.translate(w * (1.02f - 1.1f * way), h * ((i * 37 % 60) / 100f + .38f * way * way + .03f * sin(touch * 5f + i)))
+            canvas.rotate((touch * 3.2f + i) * 57.3f)
+            canvas.scale(w * .02f * (.5f + .5f * abs(cos(touch * 4f + i))), w * .02f)
+            canvas.drawPath(petal, petalPaint)
+            canvas.restore()
+        }
+    }
+
+    companion object {
+        /** She as she stands in a chat, at the size the picture has in the app. */
+        fun of(context: Context, chat: Int): LivingPortrait {
+            val whole = BitmapFactory.Options().apply { inScaled = false }
+            val art = BitmapFactory.decodeResource(context.resources, bannerForChat(chat), whole)
+            return LivingPortrait(context, art, BitmapFactory.decodeResource(context.resources, blinkForChat(chat), whole), Living.forChat(chat), art.width)
+        }
+
+        /** Whether the user and the phone both let her move. */
+        fun allowed(context: Context): Boolean =
+            context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(ChatUi.KEY_LIVING_HEADER, true) &&
+                android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
+
+        private const val GUST_PETALS = 14
+        private const val FRAME_MS = 33L
+        private const val PETALS = 5
+        private const val PETAL = 0xFFF7B0C4.toInt()
     }
 }

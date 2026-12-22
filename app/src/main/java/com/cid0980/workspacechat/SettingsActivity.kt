@@ -78,6 +78,9 @@ class SettingsActivity : Activity() {
     private var secondRow: Line? = null
     private var guardDetail: TextView? = null
     private var shownLocked = false
+    private var greeting: LivingPortrait? = null
+    /** On screen: she rests while another page or app covers this one. */
+    private var awake = false
 
     /** One row: its box, both text lines, and the slot at the right edge. */
     private class Line(val box: LinearLayout, val title: TextView, val detail: TextView, val end: FrameLayout) {
@@ -333,9 +336,11 @@ class SettingsActivity : Activity() {
         val changed = PhoneStorage.androidGranted() != storageGranted || batteryUnrestricted() != batteryFree
         if (shownOnce && (page == HOME || changed)) show()
         shownOnce = true
+        awake = true
+        greeting?.moving = LivingPortrait.allowed(this)
         handler.removeCallbacks(statusTick); handler.post(statusTick)
     }
-    override fun onPause() { handler.removeCallbacks(statusTick); super.onPause() }
+    override fun onPause() { awake = false; greeting?.moving = false; handler.removeCallbacks(statusTick); super.onPause() }
     override fun onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy() }
 
     /** The status row is read-only; it follows the bridge while this screen is open. */
@@ -448,10 +453,15 @@ class SettingsActivity : Activity() {
     ) { Connection.current(this) }
 
     private fun home() {
-        column.addView(ImageView(this).apply {
-            setImageResource(R.drawable.character_banner);scaleType=ImageView.ScaleType.FIT_CENTER
-            contentDescription="Your assistant waving hello"
-        },LinearLayout.LayoutParams(-1,dp(132)).apply { topMargin=dp(4) })
+        // The same living picture as in Together; a tap brings the wind here too.
+        greeting = LivingPortrait.of(this, ChatUi.TOGETHER).apply {
+            withPetals = prefs.getBoolean(ChatUi.KEY_HEADER_PETALS, true)
+            setPadding(dp(10), dp(2), dp(10), 0)
+            contentDescription = "Your assistant waving hello"
+            setOnClickListener { if (touch()) Buzz.tap(it) }
+            moving = awake && LivingPortrait.allowed(this@SettingsActivity)
+        }
+        column.addView(greeting, LinearLayout.LayoutParams(dp(140), dp(134)).apply { topMargin = dp(4); gravity = Gravity.CENTER_HORIZONTAL })
 
         // What is asked for most often sits on the first page; everything else is one tap into its category.
         section()
@@ -998,6 +1008,8 @@ class SettingsActivity : Activity() {
                     show()
                 }
             }
+            // Nothing to clear, nothing to tap.
+            if (count == 0) { row.box.alpha = .4f; row.box.isEnabled = false }
         }
         caption("Each chat is emptied separately. The agent keeps its token, your settings keep their values, and the Activity list is not touched.")
     }

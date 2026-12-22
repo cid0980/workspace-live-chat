@@ -777,6 +777,7 @@ class MainActivity : Activity() {
             setPadding(dp(4), dp(2), dp(4), 0)
             tag = "header-art"
             withPetals = headerPetals
+            setOnClickListener { if (touch()) Buzz.tap(it) }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(v: View) { syncHeaderAnimation() }
@@ -794,9 +795,8 @@ class MainActivity : Activity() {
     /** She moves while she can be seen, and rests while the screen, the header or the phone's animations are off. */
     private fun syncHeaderAnimation() {
         if (!::headerArt.isInitialized) return
-        headerArt.moving = livingHeader && resumed && !compact && headerUnder.visibility == View.VISIBLE && headerArt.visibility == View.VISIBLE &&
-            headerArt.isAttachedToWindow && android.provider.Settings.Global.getFloat(
-                contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
+        headerArt.moving = resumed && !compact && headerUnder.visibility == View.VISIBLE && headerArt.visibility == View.VISIBLE &&
+            headerArt.isAttachedToWindow && LivingPortrait.allowed(this)
     }
 
     /** While the keyboard is open the top is one row; the count stays in it. */
