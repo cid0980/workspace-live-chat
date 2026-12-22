@@ -223,7 +223,7 @@ class MainActivityTest {
         // The sheet says what each chat last heard, and whose small numbers these are.
         val sheet = ShadowDialog.getLatestDialog().window!!.decorView
         assertNotNull(text(sheet, "Your chats"))
-        assertNotNull(text(sheet, "The small number is that agent's tool calls."))
+        assertNotNull(text(sheet, "Hold a chat to rename it. The small number is that agent's tool calls."))
 
         pickChat("Chat 2")
 
@@ -1427,5 +1427,47 @@ class MainActivityTest {
         } finally {
             ChatService.agentStepMs = 0L
         }
+    }
+
+    @Test
+    fun aChatCanBeGivenANameByHoldingItInTheList() {
+        val app = RuntimeEnvironment.getApplication()
+        val controller = start()
+        switchOf(contentOf(controller), 0)!!.performClick()
+        val sheet = ShadowDialog.getLatestDialog().window!!.decorView
+        find(sheet) { it.tag == "chat-row" }!!.performLongClick()
+        val panel = ShadowDialog.getLatestDialog().window!!.decorView
+        assertNotNull(text(panel, "Name this chat"))
+        (find(panel) { it is EditText } as EditText).setText("Blossom work")
+        text(panel, "Save")!!.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals("Blossom work", ChatUi.chatName(0))
+        assertNotNull(text(contentOf(controller), "Blossom work"))
+        ChatNames.save(app, 0, "")
+    }
+
+    @Test
+    fun aLongTextIsSentInPartsInsteadOfBeingCutOff() {
+        val controller = start()
+        val root = contentOf(controller)
+        val words = (1..600).joinToString(" ") { "word$it" }
+        (find(root) { it is EditText } as EditText).setText(words)
+        find(root) { it.contentDescription?.toString() == "Send message" }!!.performClick()
+        val sent = inbox.messages()
+        assertEquals(3, sent.length())
+        assertEquals(words, (0 until 3).joinToString(" ") { sent.getJSONObject(it).getString("text").substringAfter('\n') })
+    }
+
+    @Test
+    fun theHeaderRestsAndTheColourChangesAsChosenInSettings() {
+        val app = RuntimeEnvironment.getApplication()
+        app.getSharedPreferences("settings", 0).edit().putBoolean(ChatUi.KEY_LIVING_HEADER, false).putBoolean(ChatUi.KEY_HEADER_PETALS, false)
+            .putString(Shade.KEY, Shade.SKY.key).commit()
+        val root = contentOf(start())
+        val art = find(root) { it.tag == "header-art" } as LivingPortrait
+        assertFalse(art.moving)
+        assertFalse(art.withPetals)
+        val name = text(switchOf(root, 0)!!, "Chat 1")!!
+        assertTrue(name.currentTextColor in listOf(false, true).map { Palette(it, shade = Shade.SKY).ink })
     }
 }

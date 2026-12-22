@@ -340,18 +340,13 @@ internal class ChatServer(
                         val roomAfter = if (own) body.optLong("together_after", 0L) else after
                         fun mine() = if (own) inbox.messages(after, unreadOnly = true) else JSONArray()
                         fun shared() = room?.messagesFor(agent, roomAfter) ?: JSONArray()
+                        // Read before the messages are, so that one saved in between still ends the wait.
+                        var seen = saves()
                         var msgs = mine()
                         var others = shared()
                         while (msgs.length() == 0 && others.length() == 0 && System.currentTimeMillis() < deadline) {
-                            val remaining = deadline - System.currentTimeMillis()
-                            if (remaining <= 0L) break
-                            try {
-                                synchronized(listenLock) {
-                                    listenLock.wait(minOf(remaining, 200L))
-                                }
-                            } catch (_: InterruptedException) {
-                                break
-                            }
+                            if (!awaitSave(seen, deadline - System.currentTimeMillis())) break
+                            seen = saves()
                             msgs = mine()
                             others = shared()
                         }
@@ -390,12 +385,20 @@ internal class ChatServer(
 
     companion object {
         private val listenLock = Object()
+        private var saved = 0L
 
-        /** Wake any `/chat/listen` or `/together/listen` long-poll immediately. */
-        fun notifyListeners() {
-            synchronized(listenLock) {
-                listenLock.notifyAll()
-            }
+        /** How often anything was saved in any chat since the app started. */
+        private fun saves(): Long = synchronized(listenLock) { saved }
+
+        /** Wakes every agent that waits on /chat/listen or /together/listen. Called after the message is stored. */
+        fun notifyListeners() = synchronized(listenLock) { saved++; listenLock.notifyAll() }
+
+        /** Waits until something is saved after [seen], for at most [ms]. False when the server is shutting down. */
+        private fun awaitSave(seen: Long, ms: Long): Boolean = try {
+            synchronized(listenLock) { if (saved == seen && ms > 0L) listenLock.wait(ms) }
+            true
+        } catch (_: InterruptedException) {
+            false
         }
     }
 }

@@ -120,7 +120,10 @@ class MainActivity : Activity() {
     }
 
     private val dark by lazy { Look.dark(this) }
-    private val c by lazy { Palette(dark, strongBubbles = highContrast) }
+    private val shade by lazy { Shade.chosen(this) }
+    private val c by lazy { Palette(dark, strongBubbles = highContrast, shade = shade) }
+    private val livingHeader by lazy { getSharedPreferences("settings", MODE_PRIVATE).getBoolean(ChatUi.KEY_LIVING_HEADER, true) }
+    private val headerPetals by lazy { getSharedPreferences("settings", MODE_PRIVATE).getBoolean(ChatUi.KEY_HEADER_PETALS, true) }
     /** Replies are plain serif text on the page unless Settings asks for bubbles. */
     private val plainReplies by lazy { !getSharedPreferences("settings", MODE_PRIVATE).getBoolean(ChatUi.KEY_REPLY_BUBBLES, false) }
     /** Small, Normal or Large, as chosen in Settings. Only the messages follow it. */
@@ -533,7 +536,8 @@ class MainActivity : Activity() {
             }
         }
         chatSwitch.addView(label(ChatUi.chatName(chat), 20f, c.ink, true).apply {
-            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); includeFontPadding = false; maxLines = 1
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); includeFontPadding = false; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dp(190)
         })
         // A dot says that a chat that is not on screen has replies that were not seen yet.
         switchDot = View(this).apply { background = oval(c.petal); visibility = View.GONE }
@@ -580,10 +584,12 @@ class MainActivity : Activity() {
         val unseen = unseenChats()
         val now = System.currentTimeMillis()
         for (index in 0..ChatUi.TOGETHER) {
-            card.addView(chatRow(index, index in unseen, now) { sheet.dismiss(); switchChat(index) })
+            card.addView(chatRow(index, index in unseen, now) { sheet.dismiss(); switchChat(index) }.apply {
+                setOnLongClickListener { sheet.dismiss(); renameChat(index); true }
+            })
             if (index < ChatUi.TOGETHER) card.addView(View(this).apply { setBackgroundColor(c.line) }, LinearLayout.LayoutParams(-1, dp(1)))
         }
-        card.addView(label("The small number is that agent's tool calls.", 12f, c.muted).apply { gravity = Gravity.CENTER_HORIZONTAL },
+        card.addView(label("Hold a chat to rename it. The small number is that agent's tool calls.", 12f, c.muted).apply { gravity = Gravity.CENTER_HORIZONTAL },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         val list = ScrollView(this).apply { addView(card) }
         sheet.setContentView(PullDown(this, list) { sheet.dismiss() }.apply { addView(list, FrameLayout.LayoutParams(-1, -2)) })
@@ -597,6 +603,38 @@ class MainActivity : Activity() {
         sheet.setOnDismissListener { if (chatSheet === sheet) chatSheet = null }
         chatSheet = sheet
         sheet.show()
+    }
+
+    /** A name of the user's own for a chat. It shows on the phone only; the agents keep the number. */
+    private fun renameChat(index: Int) {
+        val (dialog, card) = promptPanel("Name this chat")
+        val number = ChatUi.chatNumber(index)
+        card.addView(label("Only you see the name. For your agents it stays $number.", 14f, c.muted).apply {
+            setLineSpacing(0f, 1.15f); setPadding(0, dp(8), 0, dp(12))
+        })
+        val name = EditText(this).apply {
+            hint = number; textSize = 16f; setTextColor(c.ink); setHintTextColor(c.muted)
+            background = bg(c.chip, 14, true); setPadding(dp(12), dp(10), dp(12), dp(10)); minHeight = dp(48)
+            setSingleLine(); filters = arrayOf(InputFilter.LengthFilter(ChatNames.MAX_CHARS))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setText(ChatNames.own(index) ?: ""); setSelection(text.length)
+        }
+        card.addView(name)
+        fun keep(words: String) {
+            dialog.dismiss()
+            ChatNames.save(this, index, words)
+            // The name stands in the top bar, the list and the circle, so the screen is built again.
+            if (index == chat) { saveDraft(); saveReadingPosition(); recreate() } else showChatSheet()
+        }
+        val buttons = row().apply { setPadding(0, dp(16), 0, 0) }
+        buttons.addView(promptButton(if (ChatNames.own(index) == null) "Cancel" else "Use $number") {
+            if (ChatNames.own(index) == null) dialog.dismiss() else keep("")
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        buttons.addView(promptButton("Save", true) { keep(name.text.toString()) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        card.addView(buttons)
+        showPromptPanel(dialog, card)
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        name.requestFocus()
     }
 
     private fun chatRow(index: Int, unseen: Boolean, now: Long, pick: () -> Unit): View {
@@ -737,6 +775,7 @@ class MainActivity : Activity() {
             // Room for the motion, so nothing is cut at the edges.
             setPadding(dp(4), dp(2), dp(4), 0)
             tag = "header-art"
+            withPetals = headerPetals
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(v: View) { syncHeaderAnimation() }
@@ -754,7 +793,7 @@ class MainActivity : Activity() {
     /** She moves while she can be seen, and rests while the screen, the header or the phone's animations are off. */
     private fun syncHeaderAnimation() {
         if (!::headerArt.isInitialized) return
-        headerArt.moving = resumed && !compact && headerUnder.visibility == View.VISIBLE && headerArt.visibility == View.VISIBLE &&
+        headerArt.moving = livingHeader && resumed && !compact && headerUnder.visibility == View.VISIBLE && headerArt.visibility == View.VISIBLE &&
             headerArt.isAttachedToWindow && android.provider.Settings.Global.getFloat(
                 contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
     }
@@ -857,7 +896,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
             setPadding(dp(10), dp(9), dp(8), dp(9))
             minHeight = dp(48); maxLines = 6
-            filters = arrayOf(InputFilter.LengthFilter(2000))
+            filters = arrayOf(InputFilter.LengthFilter(ChatUi.MAX_TYPED))
             imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI
             // A blinking cursor belongs to typing: it shows from a touch or the keyboard until the keyboard leaves.
             isCursorVisible = false
@@ -2632,7 +2671,11 @@ class MainActivity : Activity() {
     private fun post(text: String, replyTo: Long): Boolean = try {
         val inbox = ChatService.sharedInbox(this, chat)
         // A quoted message can have been trimmed from a full inbox in the meantime; the answer is still sent.
-        inbox.add("user", text, urgentOn, replyTo = if (rows.any { it.id == replyTo }) replyTo else 0L)
+        val parts = ChatUi.parts(text)
+        parts.forEachIndexed { index, part ->
+            inbox.add("user", part, urgentOn, replyTo = if (index == 0 && rows.any { it.id == replyTo }) replyTo else 0L)
+        }
+        if (parts.size > 1) Toast.makeText(this, "Sent in ${parts.size} parts", Toast.LENGTH_SHORT).show()
         urgentOn = false
         quoting = null
         updateComposer()
@@ -2731,7 +2774,9 @@ class MainActivity : Activity() {
         super.onResume()
         if (ChatService.historyCleared) { ChatService.historyCleared = false; recreate(); return }
         val settings = getSharedPreferences("settings", MODE_PRIVATE)
-        val stale = Look.dark(this) != dark || settings.getBoolean(ChatUi.KEY_REPLY_BUBBLES, false) == plainReplies ||
+        val stale = Look.dark(this) != dark || Shade.chosen(this) != shade ||
+            settings.getBoolean(ChatUi.KEY_LIVING_HEADER, true) != livingHeader ||
+            settings.getBoolean(ChatUi.KEY_HEADER_PETALS, true) != headerPetals || settings.getBoolean(ChatUi.KEY_REPLY_BUBBLES, false) == plainReplies ||
             settings.getString(ChatUi.KEY_TEXT_SIZE, null) != textChoice ||
             settings.getBoolean(ChatUi.KEY_SENDER_LABELS, false) != senderLabels ||
             settings.getBoolean(ChatUi.KEY_ROOMY_TEXT, false) != roomyText ||

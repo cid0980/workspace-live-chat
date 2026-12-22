@@ -174,6 +174,7 @@ class ChatService : Service() {
 
         /** Reads which chat was open when the app last ran. Done once; after that [showChat] keeps it. */
         fun loadChat(context: Context) {
+            ChatNames.load(context)
             if (chatLoaded) return
             chatLoaded = true
             val prefs = settings(context)
