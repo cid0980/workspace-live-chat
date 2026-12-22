@@ -12,7 +12,7 @@ enum class Shade(val key: String, val label: String, private val hue: Float, pri
     SAKURA("sakura", "Sakura pink", HOME_HUE, 1f),
     WISTERIA("wisteria", "Wisteria violet", 268f, .9f),
     SKY("sky", "Sky blue", 212f, .9f),
-    MATCHA("matcha", "Matcha green", 128f, .55f),
+    MATCHA("matcha", "Matcha green", 96f, .38f),
     AMBER("amber", "Autumn amber", 28f, .85f);
 
     fun of(color: Int): Int {

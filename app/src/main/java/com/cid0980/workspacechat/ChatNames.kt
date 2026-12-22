@@ -11,7 +11,9 @@ internal object ChatNames {
 
     private fun key(chat: Int) = "chat_name_$chat"
 
+    /** Reads the names, and the phone's way of writing the time. */
     fun load(context: Context) {
+        ChatUi.hours24 = android.text.format.DateFormat.is24HourFormat(context)
         val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         for (chat in names.indices) names[chat] = prefs.getString(key(chat), null)?.ifBlank { null }
     }

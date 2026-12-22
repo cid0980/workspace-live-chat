@@ -231,7 +231,6 @@ class MainActivity : Activity() {
     private var offlineSince = 0L
     private val searchHits = ArrayList<Row>()
     private var searchIndex = -1
-    private val clock = SimpleDateFormat("h:mm a", Locale.getDefault())
     private val dayKeyFormat = SimpleDateFormat("yyyyMMdd", Locale.US)
     private val dayTextFormat = SimpleDateFormat("EEE, d MMM", Locale.getDefault())
     private val thumbnails = Executors.newSingleThreadExecutor()
@@ -262,6 +261,8 @@ class MainActivity : Activity() {
     private fun setText(view: TextView, text: String) { if (view.text.toString() != text) view.text = text }
     /** A click with a short tick under the finger. */
     private fun View.press(run: (View) -> Unit) = setOnClickListener { Buzz.tap(it); run(it) }
+    /** What scrolls away fades out instead of being cut through the middle of a line. */
+    private fun softEdges(view: View) { view.isVerticalFadingEdgeEnabled = true; view.setFadingEdgeLength(dp(22)) }
     /** A cutout picture standing on whatever is behind it. */
     private fun picture(resource: Int, description: String) = ImageView(this).apply {
         setImageResource(resource)
@@ -403,7 +404,7 @@ class MainActivity : Activity() {
         val chatArea = ChatSwipe(this, dp(28).toFloat(),
             { if (chat > 0) switchChat(chat - 1) },
             { if (chat < ChatUi.TOGETHER) switchChat(chat + 1) })
-        scroll = ScrollView(this).apply { clipToPadding = false; isFillViewport = true }
+        scroll = ScrollView(this).apply { clipToPadding = false; isFillViewport = true; softEdges(this) }
         content = col().apply { setPadding(dp(12), dp(14), dp(12), dp(8)) }
         messages = col()
         content.addView(messages, LinearLayout.LayoutParams(-1, -2))
@@ -816,7 +817,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderMeter(tools: Session.Tools?, listenUntil: Long, now: Long, stopped: Boolean) {
-        val until = if (listenUntil <= now) "" else (if (stopped) "Was to listen until " else "Listens until ") + clock.format(Date(listenUntil))
+        val until = if (listenUntil <= now) "" else (if (stopped) "Was to listen until " else "Listens until ") + ChatUi.time(listenUntil)
         val key = "${tools?.used}/${tools?.limit}|$until"
         if (key == lastMeterKey) return
         lastMeterKey = key
@@ -1975,7 +1976,7 @@ class MainActivity : Activity() {
             joined = grouped
             show(r.footer, !grouped)
             if (!grouped) {
-                val time = clock.format(Date(r.timeMs))
+                val time = ChatUi.time(r.timeMs)
                 setText(r.footer, when {
                     r.agent -> time
                     shared -> ChatUi.sentFooterTogether(time, r.urgent, r.editedMs != 0L, r.readBy, r.readBeforeEdit)
@@ -2657,7 +2658,7 @@ class MainActivity : Activity() {
             }
             list.addView(label(ChatUi.workingHint(running), 11.5f, c.muted).apply { setPadding(dp(8), dp(6), 0, 0) })
             // Four steps show at once; the rest scroll inside the card.
-            val steps = CappedScroll(this, dp(112)).apply { isVerticalScrollBarEnabled = false; addView(list) }
+            val steps = CappedScroll(this, dp(112)).apply { isVerticalScrollBarEnabled = false; softEdges(this); addView(list) }
             panel.addView(View(this).apply { setBackgroundColor(c.line) }, LinearLayout.LayoutParams(-1, dp(1)).apply { setMargins(dp(14), 0, dp(14), dp(2)) })
             panel.addView(steps, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
             current?.let { item -> steps.post { steps.scrollTo(0, maxOf(0, item.top - dp(56))) } }
