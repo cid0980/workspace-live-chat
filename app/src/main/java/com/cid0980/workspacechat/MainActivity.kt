@@ -230,6 +230,10 @@ class MainActivity : Activity() {
     private var batteryAsk = false
     private var offlineSince = 0L
     private val searchHits = ArrayList<Row>()
+    private lateinit var elsewhere: TextView
+    private val stars by lazy { Stars(this) }
+    private var starred = emptySet<Long>()
+    private val aloud by lazy { ReadAloud(this) { Toast.makeText(this, "The phone has no voice to read with. Look for text-to-speech in its settings.", Toast.LENGTH_LONG).show() } }
     private var searchIndex = -1
     private val dayKeyFormat = SimpleDateFormat("yyyyMMdd", Locale.US)
     private val dayTextFormat = SimpleDateFormat("EEE, d MMM", Locale.getDefault())
@@ -274,13 +278,15 @@ class MainActivity : Activity() {
         background = PortraitDrawable(art, ring, dp(ringDp).toFloat())
         if (description == null) importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO else contentDescription = description
     }
+    /** Decoded once while the screen lives: changing the chat needs the same few again. */
+    private val pictures = HashMap<Pair<Int, Int>, Bitmap>()
     /** Pictures ship at full size; decode them near the size they are shown at. */
-    private fun decode(resource: Int, wantedPx: Int): Bitmap {
+    private fun decode(resource: Int, wantedPx: Int): Bitmap = pictures.getOrPut(resource to wantedPx) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeResource(resources, resource, bounds)
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= wantedPx) sample *= 2
-        return BitmapFactory.decodeResource(resources, resource, BitmapFactory.Options().apply { inSampleSize = sample })
+        BitmapFactory.decodeResource(resources, resource, BitmapFactory.Options().apply { inSampleSize = sample })
     }
     /** A bitmap as it is in the app, not enlarged for the screen's density. */
     private fun sameSize() = BitmapFactory.Options().apply { inScaled = false }
@@ -382,13 +388,20 @@ class MainActivity : Activity() {
         // A reply notification opens the chat it belongs to. The request is used once, so a later switch is not undone.
         chatAsked(intent)?.let { if (it != ChatService.current) ChatService.showChat(this, it) }
         chat = ChatService.current
+        // Match the window behind the slide animation to the current palette; Theme.Material.Light otherwise flashes white in dark mode.
+        window.setBackgroundDrawable(ColorDrawable(c.canvas))
+        window.navigationBarColor = Color.BLACK
+        buildScreen()
+        if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
+        if (ChatService.state == "Stopped") startForegroundService(Intent(this, ChatService::class.java))
+    }
+
+    /** Puts the whole page of [chat] on screen. Changing the chat calls it again; the activity and its window stay. */
+    private fun buildScreen() {
         restoreReadingPosition = getSharedPreferences("settings", MODE_PRIVATE)
             .getLong(ChatUi.chatKey("reading_anchor", chat), 0L) > 0L
         if (restoreReadingPosition) stickToBottom = false
         tasksExpanded = getSharedPreferences("settings", MODE_PRIVATE).getBoolean("steps_open", false)
-        // Match the window behind the slide animation to the current palette; Theme.Material.Light otherwise flashes white in dark mode.
-        window.setBackgroundDrawable(ColorDrawable(c.canvas))
-        window.navigationBarColor = Color.BLACK
         val root = col().apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(c.canvas, c.canvasEnd))
         }
@@ -400,6 +413,13 @@ class MainActivity : Activity() {
         }
         root.addView(buildHeader(), LinearLayout.LayoutParams(-1, -2))
         root.addView(buildSearchBar(), LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(8), dp(12), 0) })
+
+        elsewhere = label("", 13f, c.accent, true).apply {
+            gravity = Gravity.CENTER_VERTICAL; minHeight = dp(40); setPadding(dp(14), 0, dp(14), 0); visibility = View.GONE
+            press { showElsewhere(searchQuery()) }
+        }
+        root.addView(elsewhere, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(2), dp(12), 0) })
+        starred = stars.ids(chat)
 
         val chatArea = ChatSwipe(this, dp(28).toFloat(),
             { if (chat > 0) switchChat(chat - 1) },
@@ -481,8 +501,21 @@ class MainActivity : Activity() {
         input.setText(getSharedPreferences("settings", MODE_PRIVATE).getString(ChatUi.chatKey("draft", chat), ""))
         input.setSelection(input.text.length)
         updateComposer()
-        if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
-        if (ChatService.state == "Stopped") startForegroundService(Intent(this, ChatService::class.java))
+    }
+
+    /** Everything the page remembers about the chat it showed, back to how a fresh page starts. */
+    private fun forgetChat() {
+        rows.clear(); openedReplies.clear(); searchHits.clear(); searchIndex = -1
+        earlierLeft = false; earlierPlacing = false; lastScrollMs = 0L
+        welcome = null; typed = null; typedFold = null; renderedOnce = false
+        firstNewReply = 0L; newestReply = 0L; unseenReplies = 0
+        lastTaskKey = ""; lastMeterKey = ""; lastUnseen = null; lastDotColor = 0; lastRevision = -1L
+        stickToBottom = true; readingRestoreScheduled = false
+        urgentOn = false; quoting = null; editing = null; sendLook = -1
+        lastProgress = 0f; listWasShown = null; turnChevron = false
+        compact = false; jumpShown = false; gliding = false
+        lastUserAckMs = 0L; agentRepliedSince = false
+        stoppedArt = null; lastNotice = ChatUi.Notice.NONE; lastNoticeDetail = ""
     }
 
     /** The chat a notification asked for, read once and then removed from the intent. */
@@ -504,10 +537,30 @@ class MainActivity : Activity() {
         switchingChat = true
         saveDraft()
         saveReadingPosition()
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
+        openList?.dismiss(); closeWheel(); finishTyping()
+        handler.removeCallbacks(lookElsewhere); handler.removeCallbacks(tick); handler.removeCallbacks(addEarlier); handler.removeCallbacks(endGlide)
         chatSlideDirection = if (to > chat) 1 else -1
         ChatService.showChat(this, to)
-        // The incoming screen slides in after it is ready; moving the old one away first left a blank pause.
-        recreate()
+        chat = to
+        forgetChat()
+        // Only the page is made again, not the activity: that costs the phone far less, and nothing flashes in between.
+        // The incoming page slides in after it is ready; moving the old one away first left a blank pause.
+        buildScreen()
+        if (resumed) showsChat()
+        switchingChat = false
+    }
+
+    /** The chat on this page can be seen now: its replies count as seen, and the page starts to follow it. */
+    private fun showsChat() {
+        ChatService.chatVisible = true
+        ChatService.chatOpened(this, chat)
+        offlineSince = 0L
+        batteryAsk = !getSharedPreferences("settings", MODE_PRIVATE).getBoolean(Battery.KEY_CARD_HIDDEN, false) && Battery.restricted(this)
+        // The messages are on the page before its first picture is drawn.
+        handler.removeCallbacks(tick); tick.run()
+        syncHeaderAnimation()
+        scheduleEarlier()
     }
 
     /**
@@ -771,7 +824,7 @@ class MainActivity : Activity() {
         headerUnder.addView(state, LinearLayout.LayoutParams(0, -2, 1f).apply { topMargin = dp(2); marginEnd = dp(6) })
 
         val art = decode(bannerForChat(chat), dp(128))
-        headerArt = LivingPortrait(this, art, BitmapFactory.decodeResource(resources, blinkForChat(chat), sameSize()),
+        headerArt = LivingPortrait(this, art, pictures.getOrPut(blinkForChat(chat) to 0) { BitmapFactory.decodeResource(resources, blinkForChat(chat), sameSize()) },
             Living.forChat(chat), artWidth(bannerForChat(chat))).apply {
             // Room for the motion, so nothing is cut at the edges.
             setPadding(dp(4), dp(2), dp(4), 0)
@@ -1125,10 +1178,12 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
         val anchor = prefs.getLong(ChatUi.chatKey("reading_anchor", chat), 0L)
         val savedOffset = prefs.getInt(ChatUi.chatKey("reading_offset", chat), 0)
+        val page = scroll
         val observer = scroll.viewTreeObserver
         observer.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 if (scroll.viewTreeObserver.isAlive) scroll.viewTreeObserver.removeOnPreDrawListener(this)
+                if (page !== scroll) return true
                 readingRestoreScheduled = false
                 if (rows.isEmpty() || isFinishing || isDestroyed) return true
                 val index = ReadingPosition.targetIndex(rows.map { it.id }, anchor)
@@ -1225,8 +1280,86 @@ class MainActivity : Activity() {
             Choice(IconDrawable.Kind.COPY, "Copy") { copy(copyText, "Message copied") },
             Choice(IconDrawable.Kind.SELECT, "Select text") { showSelectable(copyText) },
             if (editText != null) Choice(IconDrawable.Kind.EDIT, "Edit") { startEdit(id, editText) } else null,
+            Choice(IconDrawable.Kind.STAR, if (id in starred) "Remove the star" else "Star") { star(id, agent, copyText) },
+            if (!agent || ReadAloud.words(copyText).isEmpty()) null
+            else if (aloud.speaking) Choice(IconDrawable.Kind.VOICE, "Stop reading") { aloud.stop() }
+            else Choice(IconDrawable.Kind.VOICE, "Read aloud") { aloud.read(copyText) },
         ))
     }
+
+    private fun star(id: Long, agent: Boolean, text: String) {
+        val time = rows.firstOrNull { it.id == id }?.timeMs ?: System.currentTimeMillis()
+        val on = stars.toggle(Stars.Star(chat, id, agent, text, time))
+        starred = stars.ids(chat)
+        refreshRows()
+        Toast.makeText(this, if (on) "Starred. You find it in the menu at the top" else "Star removed", Toast.LENGTH_SHORT).show()
+    }
+
+    /** One line of a list of messages from any chat: where it was said, by whom, and how it begins. */
+    private class Found(val chat: Int, val id: Long, val agent: Boolean, val text: String, val timeMs: Long)
+
+    /** Messages of several chats in one list. A tap goes to the message, also when it is in another chat. */
+    private fun showFound(title: String, found: List<Found>, empty: String, query: String = "") {
+        val (dialog, card) = promptPanel(title)
+        val list = col()
+        if (found.isEmpty()) list.addView(label(empty, 14.5f, c.muted).apply { setLineSpacing(0f, 1.15f); setPadding(0, dp(10), 0, dp(6)) })
+        val now = System.currentTimeMillis()
+        found.forEachIndexed { index, item ->
+            if (index > 0) list.addView(View(this).apply { setBackgroundColor(c.line) }, LinearLayout.LayoutParams(-1, dp(1)))
+            val line = col().apply {
+                tag = "found-row"; setPadding(dp(4), dp(11), dp(4), dp(11)); minimumHeight = dp(48)
+                background = RippleDrawable(ColorStateList.valueOf(tint(c.accent, 40)), null, bg(Color.WHITE, 12))
+                press { dialog.dismiss(); goTo(item) }
+            }
+            val head = row()
+            head.addView(label(ChatUi.chatName(item.chat) + if (item.agent) "" else " · You", 12.5f, c.accent, true), LinearLayout.LayoutParams(0, -2, 1f))
+            head.addView(label(ChatUi.clock(item.timeMs, now), 11.5f, c.muted))
+            line.addView(head)
+            line.addView(label(ChatUi.around(item.text, query), 14.5f, c.ink).apply {
+                maxLines = 3; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(3), 0, 0)
+                if (query.isNotEmpty()) mark(this, query, false)
+            })
+            list.addView(line, LinearLayout.LayoutParams(-1, -2))
+        }
+        val most = (resources.displayMetrics.heightPixels * .6f).toInt()
+        card.addView(CappedScroll(this, most).apply { softEdges(this); addView(list) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        card.addView(promptButton("Close") { dialog.dismiss() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        showPromptPanel(dialog, card)
+    }
+
+    private fun goTo(item: Found) {
+        if (searchBar.visibility == View.VISIBLE) closeSearch()
+        if (item.chat != chat) switchChat(item.chat)
+        // A star can be older than what its chat still holds. Its words are kept, so they are shown on their own.
+        val inbox = ChatService.sharedInbox(this, item.chat).messages()
+        if ((0 until inbox.length()).none { inbox.getJSONObject(it).getLong("id") == item.id }) { showSelectable(item.text); return }
+        restoreReadingPosition = false
+        scroll.post { jumpTo(item.id) }
+    }
+
+    private fun showStars() = showFound(
+        "Starred messages", stars.all().map { Found(it.chat, it.id, it.agent, it.text, it.timeMs) },
+        "Nothing here yet. Hold a message and tap Star to keep it where you find it again.",
+    )
+
+    /** What the other chats have for the search text, newest first. */
+    private fun findElsewhere(query: String): List<Found> = if (query.length < 2) emptyList() else
+        (0..ChatUi.TOGETHER).filter { it != chat }.flatMap { other ->
+            val all = ChatService.sharedInbox(this, other).messages()
+            (0 until all.length()).map { all.getJSONObject(it) }.mapNotNull { m ->
+                val agent = m.getString("from") == "agent"
+                val text = if (agent) RichText.plain(m.getString("text")) else m.getString("text")
+                if (text.contains(query, ignoreCase = true)) Found(other, m.getLong("id"), agent, text, m.getLong("time_ms")) else null
+            }
+        }.sortedByDescending { it.timeMs }
+
+    private val lookElsewhere = Runnable {
+        val count = findElsewhere(searchQuery()).size
+        setText(elsewhere, if (count == 1) "1 match in another chat" else "$count matches in other chats")
+        show(elsewhere, count > 0 && searchBar.visibility == View.VISIBLE)
+    }
+
+    private fun showElsewhere(query: String) = showFound("“$query” in other chats", findElsewhere(query).take(60), "No other chat has it.", query)
 
     /**
      * Opens one message as plain text you can mark: hold a word, drag the handles, then copy just that part.
@@ -1974,14 +2107,16 @@ class MainActivity : Activity() {
                 r.agent, r.timeMs, r.urgent, r.acknowledged, next.agent, next.timeMs, next.urgent, next.acknowledged, r.who, next.who,
             )
             joined = grouped
-            show(r.footer, !grouped)
-            if (!grouped) {
+            // A star is always seen, also in the middle of a group.
+            show(r.footer, !grouped || r.id in starred)
+            if (!grouped || r.id in starred) {
                 val time = ChatUi.time(r.timeMs)
+                val kept = if (r.id in starred) " · Starred" else ""
                 setText(r.footer, when {
                     r.agent -> time
                     shared -> ChatUi.sentFooterTogether(time, r.urgent, r.editedMs != 0L, r.readBy, r.readBeforeEdit)
                     else -> ChatUi.sentFooter(time, r.urgent, r.editedMs != 0L, r.acknowledged, r.readBeforeEdit)
-                })
+                } + kept)
                 r.footer.setTextColor(if (r.urgent && !r.agent) c.accent else c.muted)
             }
             // Only the last bubble of a group points at its sender and carries the portrait.
@@ -2121,9 +2256,11 @@ class MainActivity : Activity() {
         // A group added before that frame is measured by the same step.
         if (earlierPlacing) return
         earlierPlacing = true
+        val page = scroll
         scroll.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 if (scroll.viewTreeObserver.isAlive) scroll.viewTreeObserver.removeOnPreDrawListener(this)
+                if (page !== scroll) return true
                 earlierPlacing = false
                 val rested = lastScrollMs
                 if (stickToBottom) scrollToEnd() else scroll.scrollBy(0, anchor.bottom - before)
@@ -2328,7 +2465,12 @@ class MainActivity : Activity() {
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) { runSearch(keepPlace = false) }
+                override fun afterTextChanged(s: Editable?) {
+                    runSearch(keepPlace = false)
+                    // The other chats are looked through once the fingers rest.
+                    handler.removeCallbacks(lookElsewhere)
+                    if (searchQuery().length < 2) show(elsewhere, false) else handler.postDelayed(lookElsewhere, 250)
+                }
             })
         }
         searchBar.addView(searchInput, LinearLayout.LayoutParams(0, -2, 1f))
@@ -2351,7 +2493,7 @@ class MainActivity : Activity() {
     }
 
     private fun closeSearch() {
-        show(searchBar, false)
+        show(searchBar, false); show(elsewhere, false)
         // Clearing the field removes every mark through the text watcher.
         searchInput.text.clear()
         input.requestFocus()
@@ -2492,6 +2634,7 @@ class MainActivity : Activity() {
     private fun showMenu(anchor: View) {
         showList(anchor, true, listOf(
             Choice(IconDrawable.Kind.SETTINGS, "Settings") { startActivity(Intent(this, SettingsActivity::class.java)) },
+            Choice(IconDrawable.Kind.STAR, "Starred messages") { showStars() },
             Choice(IconDrawable.Kind.MOON, "Dark mode", dark) {
                 saveDraft()
                 getSharedPreferences("settings", MODE_PRIVATE).edit().putString(Look.KEY, if (dark) Look.DAY else Look.NIGHT).apply()
@@ -2784,14 +2927,8 @@ class MainActivity : Activity() {
             settings.getBoolean(ChatUi.KEY_BOLD_TEXT, false) != boldText ||
             settings.getBoolean(ChatUi.KEY_HIGH_CONTRAST, false) != highContrast || chat != ChatService.current
         if (stale) { recreate(); return }
-        ChatService.chatVisible = true
-        ChatService.chatOpened(this, chat)
-        offlineSince = 0L
-        batteryAsk = !settings.getBoolean(Battery.KEY_CARD_HIDDEN, false) && Battery.restricted(this)
-        handler.post(tick)
         resumed = true
-        syncHeaderAnimation()
-        scheduleEarlier()
+        showsChat()
     }
     /** Back on the chat itself asks first, in the app's own look. Only Exit closes the screen; the bridge keeps running. */
     private fun askToLeave() {
@@ -2815,5 +2952,5 @@ class MainActivity : Activity() {
         }
     }
     override fun onPause() { ChatService.chatVisible = false; handler.removeCallbacks(tick); closeWheel(); finishTyping(); resumed = false; syncHeaderAnimation(); handler.removeCallbacks(addEarlier); saveDraft(); saveReadingPosition(); super.onPause() }
-    override fun onDestroy() { openList?.dismiss(); chatSheet?.dismiss(); thumbnails.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { openList?.dismiss(); chatSheet?.dismiss(); aloud.close(); thumbnails.shutdownNow(); super.onDestroy() }
 }

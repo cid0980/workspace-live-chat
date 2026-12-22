@@ -414,6 +414,15 @@ object ChatUi {
         }
     }
 
+    /** The part of a long message around its first match, so a list of results shows why each one is there. */
+    fun around(text: String, query: String): String {
+        val line = text.replace(Regex("\\s+"), " ").trim()
+        val at = if (query.isEmpty()) -1 else line.indexOf(query, ignoreCase = true)
+        if (at <= 60) return line.take(300)
+        val from = line.indexOf(' ', at - 40).let { if (it in 0 until at) it + 1 else at - 40 }
+        return "…" + line.substring(from).take(300)
+    }
+
     /** Where [query] occurs in [text], ignoring case; matches never overlap. */
     fun matches(text: String, query: String): List<IntRange> {
         if (query.isEmpty()) return emptyList()

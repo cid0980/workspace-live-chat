@@ -305,6 +305,7 @@ class ChatService : Service() {
             val side = sides[chat]
             synchronized(side.unseen) { side.unseen.clear(); side.unseenCount = 0 }
             (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(replyNotification(chat))
+            Stars(context).clear(chat)
             if (chat == current) historyCleared = true
             StatusWidget.refresh(context)
         }
