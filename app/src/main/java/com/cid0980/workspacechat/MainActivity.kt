@@ -471,7 +471,7 @@ class MainActivity : Activity() {
         // A finger on the list ends the glide, so the reader is never pulled away from what they stopped at.
         scroll.setOnTouchListener { _, _ -> gliding = false; false }
         val follow = View.OnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
-            if (bottom - top != oldBottom - oldTop && stickToBottom) scroll.post { scrollToEnd() }
+            if (bottom - top != oldBottom - oldTop) scroll.post { if (stickToBottom) scrollToEnd() else updateJump() }
         }
         content.addOnLayoutChangeListener(follow)
         scroll.addOnLayoutChangeListener(follow)
@@ -1209,7 +1209,8 @@ class MainActivity : Activity() {
     private fun updateJump() {
         val said = when (unseenReplies) { 0 -> "Jump to latest"; 1 -> "1 new reply"; else -> "$unseenReplies new replies" }
         setText(jump, "\u2193  $said"); jump.contentDescription = said
-        val wanted = !stickToBottom && rows.isNotEmpty()
+        // Nothing to jump to when the page already shows its end.
+        val wanted = !stickToBottom && rows.isNotEmpty() && scroll.canScrollVertically(1)
         if (wanted == jumpShown) return
         jumpShown = wanted
         val drop = dp(10).toFloat()
@@ -1597,7 +1598,11 @@ class MainActivity : Activity() {
 
     private fun codeBox(block: RichText.Code, parts: Parts): View {
         val box = col().apply { background = bg(c.code, 12); clipToOutline = true }
-        val head = row().apply { setBackgroundColor(c.codeHead); setPadding(dp(12), 0, dp(2), 0) }
+        val head = row().apply {
+            val round = dp(12).toFloat()
+            background = GradientDrawable().apply { setColor(c.codeHead); cornerRadii = floatArrayOf(round, round, round, round, 0f, 0f, 0f, 0f) }
+            setPadding(dp(12), 0, dp(2), 0)
+        }
         head.addView(label(block.language.ifEmpty { "code" }, 11.5f, c.codeMuted), LinearLayout.LayoutParams(0, -2, 1f))
         head.addView(label("Copy", 12.5f, c.codeInk, true).apply {
             gravity = Gravity.CENTER; setPadding(dp(12), 0, dp(12), 0); minHeight = dp(34)
