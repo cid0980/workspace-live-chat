@@ -117,7 +117,7 @@ class ScreensTest {
         app.getSharedPreferences("settings", 0).edit().putString(Look.KEY, if (night) Look.NIGHT else Look.DAY).commit()
         val name = if (night) "night" else "day"
         org.robolectric.util.ReflectionHelpers.setStaticField(android.os.Build::class.java, "MANUFACTURER", "OPPO")
-        for (page in listOf(SettingsActivity.HOME, SettingsActivity.NOTIFICATIONS, SettingsActivity.CONNECTION, SettingsActivity.APPEARANCE, SettingsActivity.UPDATES, SettingsActivity.ABOUT)) {
+        for (page in listOf(SettingsActivity.FILES, SettingsActivity.ATTACHMENTS, SettingsActivity.ACTIVITY, SettingsActivity.HISTORY, SettingsActivity.VIBRATION, SettingsActivity.RULES, SettingsActivity.RUNNING)) {
             val intent = Intent(app, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, page)
             val activity = Robolectric.buildActivity(SettingsActivity::class.java, intent).setup().visible().get()
             idle()
