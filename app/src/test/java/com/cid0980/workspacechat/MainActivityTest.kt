@@ -1288,7 +1288,7 @@ class MainActivityTest {
             assertNotNull(text(root, "NOW · 6 MIN"))
 
             // The name's column is as wide as the buttons allow, so the status shown under it while typing is not cut short.
-            val switch = switchOf(root, 1)!!
+            val switch = switchOf(root, 0)!!
             val column = switch.parent as View
             assertTrue("name ${switch.width} px, column ${column.width} px", switch.width > 0 && column.width > switch.width)
 
