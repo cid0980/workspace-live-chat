@@ -1,7 +1,6 @@
 """Drives a debug build on an emulator and photographs every screen, to look at a change before it is published.
 
-Not part of the app. Usage: check.py NEW.apk [PUBLISHED.apk]. With a published build given, chat switching is
-timed on both. Pictures, recordings and result.txt go to shots/. All messages are invented; no real chat,
+Not part of the app. Usage: new.py NEW.apk. Chat switching is timed on that build and on the published one. Pictures, recordings and result.txt go to shots/. All messages are invented; no real chat,
 address or token is used.
 """
 import json
@@ -235,8 +234,10 @@ adb('wait-for-device')
 sh('settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1')
 sh('wm', 'size', '1080x2400')
 sh('wm', 'density', '480')
-if len(sys.argv) > 2 and os.path.exists(sys.argv[2]):
-    step(install, sys.argv[2])
+PUBLISHED = '/tmp/published.apk'
+subprocess.run(['curl', '-sfL', '-o', PUBLISHED, 'https://github.com/cid0980/workspace-live-chat/releases/latest/download/Blossom-Bridge-arm64.apk'])
+if os.path.exists(PUBLISHED):
+    step(install, PUBLISHED)
     step(switching, 'published')
     adb('uninstall', PKG)
 step(install, sys.argv[1])
