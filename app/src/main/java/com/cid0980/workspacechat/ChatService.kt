@@ -109,11 +109,16 @@ class ChatService : Service() {
         @Volatile private var bridgeShown = false
         @Volatile private var bridgeNoticeKey: ChatUi.BridgeNotice? = null
 
-        /** The ongoing notification. While the agent works it shows the same steps as the task card in the chat. */
-        fun bridgeNotification(context: Context): Notification {
+        /** The ongoing notification. While agents work it shows where each working chat is. */
+        fun bridgeNotification(context: Context): Notification = bridgeNotification(context, currentNotice(context))
+
+        private fun currentNotice(context: Context): ChatUi.BridgeNotice {
             val previews = context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("notify_preview", true)
-            val presence = ChatUi.presence(System.currentTimeMillis(), lastAgentSeenMs, agentState)
-            return bridgeNotification(context, ChatUi.bridgeNotice(presence, agentTasks, agentMessage, previews))
+            val now = System.currentTimeMillis()
+            val all = sides.take(ChatUi.CHATS).mapIndexed { chat, side ->
+                ChatUi.NoticeSide(chat, ChatUi.presence(now, side.lastAgentSeenMs, side.agentState), side.agentTasks, side.agentMessage)
+            }
+            return ChatUi.bridgeNotice(all, severalChatsInUse(context), previews)
         }
 
         internal fun bridgeNotification(context: Context, notice: ChatUi.BridgeNotice): Notification {
@@ -133,14 +138,15 @@ class ChatService : Service() {
             if (notice.steps.isNotEmpty()) {
                 val style = Notification.InboxStyle().setBigContentTitle(notice.title)
                 notice.steps.forEach { step ->
-                    val mark = when (step.state) { "done" -> "✓"; "active" -> "▸"; else -> "·" }
-                    val line = android.text.SpannableString("$mark  ${step.text}")
+                    val mark = when (step.state) { "done" -> "✓  "; "active" -> "▸  "; ChatUi.CHAT_LINE -> ""; else -> "·  " }
+                    val line = android.text.SpannableString("$mark${step.text}")
                     if (step.state == "active") {
                         line.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, line.length, 0)
                     }
                     style.addLine(line)
                 }
-                style.setSummaryText(listOf("${notice.done} of ${notice.total} done", notice.more).filter { it.isNotEmpty() }.joinToString(" · "))
+                val count = if (notice.total > 0) "${notice.done} of ${notice.total} done" else ""
+                style.setSummaryText(listOf(count, notice.more).filter { it.isNotEmpty() }.joinToString(" · "))
                 builder.style = style
             }
             return builder.build()
@@ -149,9 +155,7 @@ class ChatService : Service() {
         /** Called when the agent's status changes, and once a minute because a working status fades. */
         fun refreshBridgeNotification(context: Context) {
             if (!bridgeShown) return
-            val previews = context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("notify_preview", true)
-            val presence = ChatUi.presence(System.currentTimeMillis(), lastAgentSeenMs, agentState)
-            val notice = ChatUi.bridgeNotice(presence, agentTasks, agentMessage, previews)
+            val notice = currentNotice(context)
             if (notice == bridgeNoticeKey) return
             bridgeNoticeKey = notice
             try {

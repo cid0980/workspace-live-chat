@@ -293,6 +293,31 @@ object ChatUi {
     data class BridgeNotice(val title: String, val text: String, val done: Int, val total: Int, val steps: List<NoticeStep>, val more: String)
 
     const val NOTICE_STEPS = 6
+    /** A line of the notification that stands for a whole chat, not for one step. */
+    const val CHAT_LINE = "chat"
+
+    /** What the ongoing notification needs to know about one chat's agent. */
+    data class NoticeSide(val chat: Int, val presence: Presence, val tasks: List<AgentTask>, val message: String)
+
+    /**
+     * The ongoing notification follows every chat whose agent is working, not only the one on screen
+     * (asked 2026-12-22). One working chat shows its steps, and says which chat it is once [named], that
+     * is, once more than one chat is in use. Several working chats get a line each.
+     */
+    fun bridgeNotice(sides: List<NoticeSide>, named: Boolean, previews: Boolean): BridgeNotice {
+        val working = sides.filter { it.presence == Presence.WORKING }
+        if (working.size <= 1) {
+            val side = working.firstOrNull() ?: return bridgeNotice(Presence.AWAY, emptyList(), "", previews)
+            val notice = bridgeNotice(side.presence, side.tasks, side.message, previews)
+            return if (named || side.chat != 0) notice.copy(title = "${chatName(side.chat)} · ${notice.title}") else notice
+        }
+        val lines = working.map { side ->
+            val count = if (side.tasks.isEmpty()) "" else "${side.tasks.count { it.state == "done" }}/${side.tasks.size}"
+            val step = if (previews) currentStep("working", side.tasks, side.message) else ""
+            NoticeStep(listOf(chatName(side.chat), count, step).filter { it.isNotEmpty() }.joinToString(" · "), CHAT_LINE)
+        }
+        return BridgeNotice("${working.size} chats working", lines.joinToString("   |   ") { it.text }, 0, 0, lines, "")
+    }
 
     fun bridgeNotice(presence: Presence, tasks: List<AgentTask>, message: String, previews: Boolean): BridgeNotice {
         if (presence != Presence.WORKING) return BridgeNotice("Blossom Bridge", "Secure chat bridge is running", 0, 0, emptyList(), "")

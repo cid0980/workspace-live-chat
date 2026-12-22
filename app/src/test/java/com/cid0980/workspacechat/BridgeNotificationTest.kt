@@ -54,4 +54,39 @@ class BridgeNotificationTest {
         val extras = ChatService.bridgeNotification(app, ChatUi.bridgeNotice(ChatUi.Presence.AWAY, tasks, "", true)).extras
         assertEquals(0, extras.getInt(Notification.EXTRA_PROGRESS_MAX))
     }
+
+    @Test
+    fun everyWorkingChatGetsALine() {
+        val one = ChatUi.NoticeSide(0, ChatUi.Presence.WORKING, tasks, "")
+        val two = ChatUi.NoticeSide(1, ChatUi.Presence.WORKING, emptyList(), "Checking the layout")
+        val three = ChatUi.NoticeSide(2, ChatUi.Presence.LISTENING, tasks, "Old work")
+
+        val notice = ChatUi.bridgeNotice(listOf(one, two, three), named = true, previews = true)
+
+        assertEquals("2 chats working", notice.title)
+        val extras = ChatService.bridgeNotification(app, notice).extras
+        assertEquals(
+            listOf("Chat 1 · 1/3 · Run tests", "Chat 2 · Checking the layout"),
+            extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)!!.map { it.toString() },
+        )
+        assertEquals(0, extras.getInt(Notification.EXTRA_PROGRESS_MAX))
+        assertEquals("", extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT).toString())
+
+        val hidden = ChatUi.bridgeNotice(listOf(one, two, three), named = true, previews = false)
+        assertEquals(listOf("Chat 1 · 1/3", "Chat 2"), hidden.steps.map { it.text })
+    }
+
+    @Test
+    fun oneWorkingChatShowsItsStepsAndIsNamedOnceMoreChatsAreInUse() {
+        val alone = listOf(ChatUi.NoticeSide(0, ChatUi.Presence.WORKING, tasks, ""), ChatUi.NoticeSide(1, ChatUi.Presence.NEVER, emptyList(), ""))
+        assertEquals("Run tests", ChatUi.bridgeNotice(alone, named = false, previews = true).title)
+        assertEquals("Chat 1 · Run tests", ChatUi.bridgeNotice(alone, named = true, previews = true).title)
+
+        val other = listOf(ChatUi.NoticeSide(0, ChatUi.Presence.AWAY, emptyList(), ""), ChatUi.NoticeSide(1, ChatUi.Presence.WORKING, tasks, ""))
+        val notice = ChatUi.bridgeNotice(other, named = false, previews = true)
+        assertEquals("Chat 2 · Run tests", notice.title)
+        assertEquals(3, notice.steps.size)
+
+        assertEquals("Blossom Bridge", ChatUi.bridgeNotice(emptyList(), named = true, previews = true).title)
+    }
 }
