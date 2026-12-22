@@ -177,4 +177,23 @@ class ScreensTest {
             idle(); save(activity.window.decorView, "welcome-$theme")
         }
     }
+
+    @Test fun tapped() {
+        val activity = Robolectric.buildActivity(android.app.Activity::class.java).setup().visible().get()
+        for (chat in 0..ChatUi.TOGETHER) {
+            val one = LivingPortrait.of(activity, chat).apply { setPadding(24, 10, 24, 0) }
+            activity.setContentView(one, ViewGroup.LayoutParams(420, 400))
+            idle(100)
+            one.moving = true
+            idle(3000)
+            println("touched " + one.touch())
+            val strip = Bitmap.createBitmap(420 * 6, 800, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(strip); canvas.drawColor(0xFFFFE6EE.toInt())
+            for (i in 0 until 12) {
+                idle(180)
+                canvas.save(); canvas.translate(420f * (i % 6), 400f * (i / 6)); one.draw(canvas); canvas.restore()
+            }
+            out(strip, "gust-$chat")
+        }
+    }
 }
