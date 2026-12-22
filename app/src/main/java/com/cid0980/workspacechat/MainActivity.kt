@@ -123,6 +123,9 @@ class MainActivity : Activity() {
     private val avatarArt by lazy { decode(R.drawable.workspace_portrait, dp(44)) }
     private lateinit var header: FrameLayout
     private lateinit var headerArt: ImageView
+    private lateinit var headerRow: LinearLayout
+    internal var artClear = 0f
+        private set
     private lateinit var headerPill: LinearLayout
     private lateinit var headerSpace: View
     private lateinit var searchShortcut: View
@@ -470,7 +473,7 @@ class MainActivity : Activity() {
         chatSwitch = row().apply {
             background = RippleDrawable(ColorStateList.valueOf(tint(c.accent, 44)), null, bg(Color.WHITE, 14))
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(40); setPadding(dp(8), 0, 0, 0)
+            minimumHeight = dp(40); setPadding(dp(6), 0, 0, 0)
             contentDescription = ChatUi.chatSwitchWords(chat, emptyList())
             press { showChatSheet() }
             setOnLongClickListener { openWheel(it) }
@@ -496,7 +499,7 @@ class MainActivity : Activity() {
         chatSwitch.addView(ImageView(this).apply {
             setImageDrawable(IconDrawable(IconDrawable.Kind.DOWN, c.muted, dp(2).toFloat()))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginStart = dp(2) })
+        }, LinearLayout.LayoutParams(dp(20), dp(20)))
         return chatSwitch
     }
 
@@ -540,7 +543,8 @@ class MainActivity : Activity() {
         }
         card.addView(label("The small number is that agent's tool calls.", 12f, c.muted).apply { gravity = Gravity.CENTER_HORIZONTAL },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
-        sheet.setContentView(ScrollView(this).apply { addView(card) })
+        val list = ScrollView(this).apply { addView(card) }
+        sheet.setContentView(PullDown(this, list) { sheet.dismiss() }.apply { addView(list, FrameLayout.LayoutParams(-1, -2)) })
         sheet.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setGravity(Gravity.BOTTOM)
@@ -637,14 +641,22 @@ class MainActivity : Activity() {
      * until when it will listen. The picture stands on the sky beside them and covers none of it.
      */
     private fun buildHeader(): View {
-        header = FrameLayout(this).apply {
+        header = object : FrameLayout(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                fitArt(measuredWidth)
+            }
+        }.apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(c.sky, c.skyMid, c.canvas))
         }
         window.statusBarColor = c.sky
         window.decorView.systemUiVisibility = if (dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
 
+        val banner = decode(bannerForChat(chat), dp(160))
+        artClear = emptyBeside(banner)
         headerArt = ImageView(this).apply {
-            setImageBitmap(decode(bannerForChat(chat), dp(160)))
+            setImageBitmap(banner)
+            tag = "header-art"
             scaleType = ImageView.ScaleType.FIT_END
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
@@ -652,6 +664,7 @@ class MainActivity : Activity() {
 
         val column = col().apply { setPadding(dp(12), dp(6), dp(6), dp(6)) }
         val top = row()
+        headerRow = top
         top.addView(portrait(c.surface, 2, "Workspace assistant avatar", decode(headerPortraitForChat(chat), dp(40))),
             LinearLayout.LayoutParams(dp(40), dp(40)))
         val names = col()
@@ -669,7 +682,8 @@ class MainActivity : Activity() {
             background = InsetDrawable(oval(c.surface), dp(6))
         }
         searchShortcut = round(IconDrawable.Kind.SEARCH, "Search this chat").apply { press { openSearch() } }
-        top.addView(searchShortcut, LinearLayout.LayoutParams(dp(48), dp(48)))
+        // The two circles sit close together, to leave the picture its room.
+        top.addView(searchShortcut, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = -dp(10) })
         top.addView(round(IconDrawable.Kind.MENU, "Menu").apply { press { showMenu(it) } },
             LinearLayout.LayoutParams(dp(48), dp(48)))
         column.addView(top, LinearLayout.LayoutParams(-1, -2))
@@ -697,6 +711,34 @@ class MainActivity : Activity() {
         renderMeter(if (shared) null else Session.tools(this, chat), 0L, System.currentTimeMillis(), false)
         shapeHeader()
         return header
+    }
+
+    /**
+     * The picture takes only the room beside the buttons of the top row, so none of them sits on her.
+     * The empty margin at her side may pass under them.
+     */
+    private fun fitArt(width: Int) {
+        if (headerArt.visibility != View.VISIBLE) return
+        var used = dp(12)
+        for (i in 0 until headerRow.childCount) {
+            val child = headerRow.getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            val place = child.layoutParams as LinearLayout.LayoutParams
+            used += child.measuredWidth + place.leftMargin + place.rightMargin
+        }
+        // The last button's circle is drawn 6 dp inside its touch area.
+        val wide = ChatUi.artWidth(width - used + dp(6), artClear, dp(150), dp(96))
+        if (wide != headerArt.measuredWidth) headerArt.measure(
+            View.MeasureSpec.makeMeasureSpec(wide, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(dp(164), View.MeasureSpec.EXACTLY),
+        )
+    }
+
+    /** The share of a picture's width that is empty beside her head, counted from the left. */
+    private fun emptyBeside(art: Bitmap): Float {
+        for (x in 0 until art.width) for (y in 0 until art.height * 45 / 100 step 3)
+            if (Color.alpha(art.getPixel(x, y)) > 40) return x / art.width.toFloat()
+        return 0f
     }
 
     /** While the keyboard is open the top is one row; the count stays in it. */
@@ -834,18 +876,6 @@ class MainActivity : Activity() {
         }
         line.addView(sendButton, LinearLayout.LayoutParams(dp(48), dp(48)).apply { bottomMargin = dp(1) })
         compose.addView(line, LinearLayout.LayoutParams(-1, -2))
-        compose.addView(TextView(this).apply {
-            text = "Saved prompts"
-            textSize = 14f
-            setTextColor(c.accent)
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            minHeight = dp(48)
-            setPadding(dp(12), 0, dp(12), 0)
-            background = bg(c.accentSoft, 16)
-            contentDescription = "Open saved prompts"
-            setOnClickListener { showSavedPrompts() }
-        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
         return compose
     }
 
@@ -2141,6 +2171,7 @@ class MainActivity : Activity() {
                 }, 27)
             },
             if (clipboardHasPicture()) Choice(IconDrawable.Kind.PICTURE, "Paste a picture") { pastePicture() } else null,
+            Choice(IconDrawable.Kind.SAVED, "Saved prompts") { showSavedPrompts() },
             Choice(IconDrawable.Kind.URGENT, if (urgentOn) "Remove the urgent mark" else "Mark the next message urgent") {
                 urgentOn = !urgentOn; updateComposer()
             },

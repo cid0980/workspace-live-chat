@@ -501,6 +501,15 @@ class ChatUiTest {
     }
 
     @Test
+    fun theHeaderPictureTakesTheRoomBesideTheButtons() {
+        assertEquals(150, ChatUi.artWidth(200, 0f, 150, 96))
+        assertEquals(141, ChatUi.artWidth(141, 0f, 150, 96))
+        // Her empty side margin may pass under the buttons.
+        assertEquals(150, ChatUi.artWidth(141, .25f, 150, 96))
+        assertEquals(96, ChatUi.artWidth(20, 0f, 150, 96))
+    }
+
+    @Test
     fun theToolCountWarnsAtFourFifthsAndAgainForTheLastTen() {
         assertEquals(listOf(0, 1, 1, 2, 2), listOf(199, 200, 239, 240, 250).map { ChatUi.toolLevel(it, 250) })
     }

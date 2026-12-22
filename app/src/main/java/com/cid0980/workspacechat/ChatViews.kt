@@ -19,6 +19,7 @@ import android.text.style.BackgroundColorSpan
 import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
@@ -28,11 +29,12 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import kotlin.math.abs
 
 // Small drawn pieces of the chat screen. Every icon is a shape, so nothing depends on a font glyph.
 
 internal class IconDrawable(private val kind: Kind, color: Int, private val stroke: Float) : Drawable() {
-    enum class Kind { SEND, PLUS, CLOSE, MENU, UP, DOWN, SEARCH, REPLY, COPY, SETTINGS, MOON, SUN, FILE, URGENT, PICTURE, NEXT, CHECK, SELECT, EDIT, BELL, LINK, PULSE, FOLDER, UPDATE, INFO, CLOCK, VIBRATE, RULES }
+    enum class Kind { SEND, PLUS, CLOSE, MENU, UP, DOWN, SEARCH, REPLY, COPY, SETTINGS, MOON, SUN, FILE, URGENT, PICTURE, NEXT, CHECK, SELECT, EDIT, BELL, LINK, PULSE, FOLDER, UPDATE, INFO, CLOCK, VIBRATE, RULES, SAVED }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; strokeWidth = stroke; this.color = color
@@ -63,6 +65,11 @@ internal class IconDrawable(private val kind: Kind, color: Int, private val stro
                     lines(canvas, x + side * u * .8f, y - u * .45f, x + side * u * .8f, y + u * .45f)
                     lines(canvas, x + side * u * 1.12f, y - u * .18f, x + side * u * 1.12f, y + u * .18f)
                 }
+            }
+            Kind.SAVED -> {
+                // A bookmark.
+                val half = u * .65f
+                lines(canvas, x - half, y + u, x - half, y - u, x + half, y - u, x + half, y + u, x, y + u * .4f, x - half, y + u)
             }
             Kind.RULES -> {
                 // Three lines, each with its tick.
@@ -767,5 +774,68 @@ internal class Meter(context: Context, private val track: Int) : View(context) {
         if (fraction <= 0f) return
         paint.color = fill
         canvas.drawRoundRect(0f, 0f, maxOf(h, width * fraction), h, round, round, paint)
+    }
+}
+
+/**
+ * The frame of a panel on the bottom edge. It follows a finger that pulls it down, and closes when pulled
+ * far enough or flicked; otherwise it springs back. A list inside still scrolls first.
+ */
+internal class PullDown(context: Context, private val list: View, private val close: () -> Unit) : FrameLayout(context) {
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private var startX = 0f
+    private var startY = 0f
+    private var pulling = false
+    private var speed: VelocityTracker? = null
+
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) begin(event)
+        track(event)
+        if (event.actionMasked == MotionEvent.ACTION_MOVE && !pulling) pulling = isPull(event)
+        return pulling
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        // A touch that nothing inside wanted arrives here from its start.
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) begin(event)
+        track(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                if (!pulling) pulling = isPull(event)
+                if (pulling) translationY = maxOf(0f, event.rawY - startY - slop)
+            }
+            MotionEvent.ACTION_UP -> if (pulling) {
+                val density = resources.displayMetrics.density
+                speed?.computeCurrentVelocity(1000)
+                val flicked = (speed?.yVelocity ?: 0f) > 600 * density && translationY > slop
+                val far = translationY > minOf(height / 3f, 120 * density).coerceAtLeast(slop * 4f)
+                if (flicked || far) close() else settle()
+            }
+            MotionEvent.ACTION_CANCEL -> if (pulling) settle()
+        }
+        return true
+    }
+
+    private fun isPull(event: MotionEvent): Boolean {
+        val down = event.rawY - startY
+        return down > slop && down > abs(event.rawX - startX) && !list.canScrollVertically(-1)
+    }
+
+    private fun begin(event: MotionEvent) {
+        startX = event.rawX; startY = event.rawY; pulling = false
+        speed?.recycle()
+        speed = VelocityTracker.obtain()
+    }
+
+    /** Speed is measured on the screen, because the panel itself moves under the finger. */
+    private fun track(event: MotionEvent) {
+        val onScreen = MotionEvent.obtain(event)
+        onScreen.setLocation(event.rawX, event.rawY)
+        speed?.addMovement(onScreen)
+        onScreen.recycle()
+    }
+
+    private fun settle() {
+        animate().translationY(0f).setDuration(160).start()
     }
 }
