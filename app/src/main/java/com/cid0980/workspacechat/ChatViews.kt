@@ -32,7 +32,7 @@ import android.widget.ScrollView
 // Small drawn pieces of the chat screen. Every icon is a shape, so nothing depends on a font glyph.
 
 internal class IconDrawable(private val kind: Kind, color: Int, private val stroke: Float) : Drawable() {
-    enum class Kind { SEND, PLUS, CLOSE, MENU, UP, DOWN, SEARCH, REPLY, COPY, SETTINGS, MOON, SUN, FILE, URGENT, PICTURE, NEXT, CHECK, SELECT, EDIT, BELL, LINK, PULSE, FOLDER, UPDATE, INFO, CLOCK }
+    enum class Kind { SEND, PLUS, CLOSE, MENU, UP, DOWN, SEARCH, REPLY, COPY, SETTINGS, MOON, SUN, FILE, URGENT, PICTURE, NEXT, CHECK, SELECT, EDIT, BELL, LINK, PULSE, FOLDER, UPDATE, INFO, CLOCK, VIBRATE, RULES }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; strokeWidth = stroke; this.color = color
@@ -56,6 +56,21 @@ internal class IconDrawable(private val kind: Kind, color: Int, private val stro
             Kind.CLOSE -> { val d = u * .75f; lines(canvas, x - d, y - d, x + d, y + d); lines(canvas, x - d, y + d, x + d, y - d) }
             Kind.UP -> lines(canvas, x - u, y + u * .5f, x, y - u * .5f, x + u, y + u * .5f)
             Kind.DOWN -> lines(canvas, x - u, y - u * .5f, x, y + u * .5f, x + u, y - u * .5f)
+            Kind.VIBRATE -> {
+                // A phone with its shake marks on both sides.
+                canvas.drawRoundRect(RectF(x - u * .45f, y - u, x + u * .45f, y + u), u * .2f, u * .2f, paint)
+                for (side in listOf(-1f, 1f)) {
+                    lines(canvas, x + side * u * .8f, y - u * .45f, x + side * u * .8f, y + u * .45f)
+                    lines(canvas, x + side * u * 1.12f, y - u * .18f, x + side * u * 1.12f, y + u * .18f)
+                }
+            }
+            Kind.RULES -> {
+                // Three lines, each with its tick.
+                for (row in listOf(-.66f, 0f, .66f)) {
+                    lines(canvas, x - u, y + u * row, x - u * .78f, y + u * (row + .2f), x - u * .45f, y + u * (row - .18f))
+                    lines(canvas, x - u * .1f, y + u * row, x + u, y + u * row)
+                }
+            }
             Kind.CLOCK -> {
                 // A dial with its two hands.
                 canvas.drawCircle(x, y, u * 1.05f, paint)

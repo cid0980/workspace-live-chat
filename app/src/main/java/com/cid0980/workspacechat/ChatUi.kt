@@ -414,6 +414,14 @@ object ChatUi {
     /** How long an agent is asked to stay after the user's last message. The user may take most of an hour to answer. */
     const val LISTEN_MINUTES = 50
 
+    /** The rules as one message, for an Arena chat that has drifted from them. */
+    const val RULES = "Rules for this session:\n" +
+        "1. Do not end the turn after a reply. Keep waiting on /chat/listen until $LISTEN_MINUTES minutes after my last message; " +
+        "every new message of mine starts the $LISTEN_MINUTES minutes again.\n" +
+        "2. Count your tool calls and send the number as tool_calls with your status updates.\n" +
+        "3. At 240 of 250 tool calls, tell me in the app to type continue and send.\n" +
+        "4. Say in the app before you stop listening."
+
     /** The time until which an agent is asked to stay: [LISTEN_MINUTES] after the user's last message; 0 before one. */
     fun listenUntil(lastUserMs: Long): Long = if (lastUserMs <= 0L) 0L else lastUserMs + LISTEN_MINUTES * 60_000L
 
@@ -613,7 +621,18 @@ object ChatUi {
         "${chatName(chat)} is open. Tap for the other chats, or hold and slide to one" +
             (if (unseen.isEmpty()) "" else ". New replies in " + unseen.joinToString(" and ", transform = ::chatName))
 
-    /** One line of the list the drop-down opens. */
+    /** The line under a chat's name in the chat sheet: who said the last thing, and how it began. */
+    fun chatPreview(from: String?, agent: Int, text: String?, picture: Boolean, together: Boolean, agentSeen: Boolean): String {
+        if (from.isNullOrEmpty() || text == null) return if (together) "Nothing said yet" else if (agentSeen) "No messages yet" else "No agent yet"
+        val words = quoteExcerpt(text, picture)
+        return when {
+            from == "user" -> "You: $words"
+            together && agent > 0 -> "${agentLabel(agent)}: $words"
+            else -> words
+        }
+    }
+
+    /** How a chat is named in the chat sheet, and what a screen reader says first. */
     fun chatListLine(chat: Int, open: Boolean, unseen: Boolean): String =
         chatName(chat) + (if (open) " · open" else if (unseen) " · new reply" else "")
 

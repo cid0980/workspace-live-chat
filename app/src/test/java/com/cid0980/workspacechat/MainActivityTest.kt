@@ -66,6 +66,25 @@ class MainActivityTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
+    private fun chatRows(view: View, out: MutableList<View> = mutableListOf()): List<View> {
+        if (view.tag == "chat-row") out += view
+        if (view is ViewGroup) for (i in 0 until view.childCount) chatRows(view.getChildAt(i), out)
+        return out
+    }
+
+    /** The chats the sheet lists, each as its description begins, or nothing while it is closed. */
+    private fun chatLines(): List<String> {
+        val sheet = ShadowDialog.getLatestDialog()
+        if (sheet == null || !sheet.isShowing) return emptyList()
+        return chatRows(sheet.window!!.decorView).map { it.contentDescription.toString().substringBefore(". ") }
+    }
+
+    private fun pickChat(line: String) {
+        val sheet = ShadowDialog.getLatestDialog()
+        chatRows(sheet.window!!.decorView).first { it.contentDescription.toString().substringBefore(". ") == line }.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     private fun open(): ViewGroup {
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         shadowOf(Looper.getMainLooper()).idle()
@@ -132,12 +151,16 @@ class MainActivityTest {
         // One drop-down says which chat is open. A tap lists them all.
         val switch = switchOf(root, 0)!!
         assertNotNull(text(switch, "Chat 1"))
-        assertEquals(emptyList<String>(), listLines())
+        assertEquals(emptyList<String>(), chatLines())
         (find(root) { it is EditText } as EditText).setText("Half a thought")
         switch.performClick()
-        assertEquals(listOf("Chat 1 · open", "Chat 2", "Chat 3", "Together"), listLines())
+        assertEquals(listOf("Chat 1 · open", "Chat 2", "Chat 3", "Together"), chatLines())
+        // The sheet says what each chat last heard, and whose small numbers these are.
+        val sheet = ShadowDialog.getLatestDialog().window!!.decorView
+        assertNotNull(text(sheet, "Your chats"))
+        assertNotNull(text(sheet, "The small number is that agent's tool calls."))
 
-        pick("Chat 2")
+        pickChat("Chat 2")
 
         // Chat 2 is on screen and remembered. Nothing of Chat 1 is in it.
         assertEquals(1, ChatService.current)
@@ -162,8 +185,8 @@ class MainActivityTest {
         // What is typed here stays here, and Chat 1 gets back what was typed there.
         (find(root) { it is EditText } as EditText).setText("For the other agent")
         switchOf(root, 1)!!.performClick()
-        assertEquals(listOf("Chat 1", "Chat 2 · open", "Chat 3", "Together"), listLines())
-        pick("Chat 1")
+        assertEquals(listOf("Chat 1", "Chat 2 · open", "Chat 3", "Together"), chatLines())
+        pickChat("Chat 1")
         root = contentOf(controller)
         assertEquals(0, ChatService.current)
         assertEquals("Half a thought", (find(root) { it is EditText } as EditText).text.toString())
@@ -595,10 +618,10 @@ class MainActivityTest {
         assertEquals("Chat 1 is open. Tap for the other chats, or hold and slide to one. New replies in Chat 2", switch.contentDescription.toString())
         // The list says which chat it is.
         switch.performClick()
-        assertEquals(listOf("Chat 1 · open", "Chat 2 · new reply", "Chat 3", "Together"), listLines())
+        assertEquals(listOf("Chat 1 · open", "Chat 2 · new reply", "Chat 3", "Together"), chatLines())
 
         // Opening that chat is what clears it.
-        pick("Chat 2 · new reply")
+        pickChat("Chat 2 · new reply")
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
         root = contentOf(controller)
         assertEquals(0, ChatService.sides[1].unseenCount)

@@ -102,7 +102,7 @@ class MainActivity : Activity() {
         var readBy: List<Int> = emptyList()
     }
 
-    private val dark by lazy { getSharedPreferences("settings", MODE_PRIVATE).getBoolean("dark", false) }
+    private val dark by lazy { Look.dark(this) }
     private val c by lazy { Palette(dark, strongBubbles = highContrast) }
     /** Replies are plain serif text on the page unless Settings asks for bubbles. */
     private val plainReplies by lazy { !getSharedPreferences("settings", MODE_PRIVATE).getBoolean(ChatUi.KEY_REPLY_BUBBLES, false) }
@@ -189,6 +189,7 @@ class MainActivity : Activity() {
     private var quoting: Quote? = null
     private var editing: Edit? = null
     private var openList: PopupWindow? = null
+    private var chatSheet: Dialog? = null
     private var sendLook = -1
     private var jumpShown = false
     /** True while the chat glides to the newest message after "Jump to latest". */
@@ -232,6 +233,8 @@ class MainActivity : Activity() {
         if (view.visibility != wanted) view.visibility = wanted
     }
     private fun setText(view: TextView, text: String) { if (view.text.toString() != text) view.text = text }
+    /** A click with a short tick under the finger. */
+    private fun View.press(run: (View) -> Unit) = setOnClickListener { Buzz.tap(it); run(it) }
     private fun picture(resource: Int, radius: Int, description: String) = ImageView(this).apply {
         setImageResource(resource)
         scaleType = ImageView.ScaleType.CENTER_CROP
@@ -371,7 +374,7 @@ class MainActivity : Activity() {
         jump = label("Jump to latest", 13f, c.accent, true).apply {
             background = bg(c.surface, 18, true); elevation = dp(3).toFloat()
             setPadding(dp(16), dp(8), dp(16), dp(8)); visibility = View.GONE
-            setOnClickListener { unseenReplies = 0; glideToEnd() }
+            press { unseenReplies = 0; glideToEnd() }
         }
         chatArea.addView(jump, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(10) })
         unreadNav = row().apply {
@@ -468,7 +471,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(40); setPadding(dp(8), 0, 0, 0)
             contentDescription = ChatUi.chatSwitchWords(chat, emptyList())
-            setOnClickListener { showChatList(it) }
+            press { showChatSheet() }
             setOnLongClickListener { openWheel(it) }
             setOnTouchListener { view, event ->
                 touchX = event.rawX; touchY = event.rawY; touched = true
@@ -506,18 +509,105 @@ class MainActivity : Activity() {
         chatSwitch.contentDescription = ChatUi.chatSwitchWords(chat, unseen)
     }
 
-    /** The list a tap on the drop-down opens: every chat, the open one marked. */
-    private fun showChatList(anchor: View) {
-        val unseen = unseenChats()
-        showList(anchor, true, (0..ChatUi.TOGETHER).map { index ->
-            Choice(if (index == chat) IconDrawable.Kind.CHECK else IconDrawable.Kind.NEXT, ChatUi.chatListLine(index, index == chat, index in unseen)) { switchChat(index) }
+    /**
+     * The sheet a tap on the drop-down opens: every chat with its picture, how its agent is, what was said
+     * last and how many tool calls that agent has used.
+     */
+    private fun showChatSheet() {
+        if (chatSheet?.isShowing == true) return
+        openList?.dismiss()
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
+        val sheet = Dialog(this)
+        sheet.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val card = col().apply {
+            val round = dp(26).toFloat()
+            background = GradientDrawable().apply {
+                setColor(c.surface); cornerRadii = floatArrayOf(round, round, round, round, 0f, 0f, 0f, 0f)
+            }
+            setPadding(dp(16), dp(10), dp(16), dp(14))
+        }
+        card.addView(View(this).apply { background = bg(c.line, 2) },
+            LinearLayout.LayoutParams(dp(40), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        card.addView(label("Your chats", 19f, c.ink, true).apply {
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); setPadding(dp(2), dp(12), 0, dp(4))
         })
+        val unseen = unseenChats()
+        val now = System.currentTimeMillis()
+        for (index in 0..ChatUi.TOGETHER) {
+            card.addView(chatRow(index, index in unseen, now) { sheet.dismiss(); switchChat(index) })
+            if (index < ChatUi.TOGETHER) card.addView(View(this).apply { setBackgroundColor(c.line) }, LinearLayout.LayoutParams(-1, dp(1)))
+        }
+        card.addView(label("The small number is that agent's tool calls.", 12f, c.muted).apply { gravity = Gravity.CENTER_HORIZONTAL },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        sheet.setContentView(ScrollView(this).apply { addView(card) })
+        sheet.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.BOTTOM)
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setWindowAnimations(android.R.style.Animation_InputMethod)
+            navigationBarColor = Color.BLACK
+        }
+        sheet.setOnDismissListener { if (chatSheet === sheet) chatSheet = null }
+        chatSheet = sheet
+        sheet.show()
+    }
+
+    private fun chatRow(index: Int, unseen: Boolean, now: Long, pick: () -> Unit): View {
+        val together = index == ChatUi.TOGETHER
+        val sides = if (together) ChatService.sides.take(ChatUi.CHATS) else listOf(ChatService.sides[index])
+        val presence = sides.map { ChatUi.presence(now, it.lastAgentSeenMs, it.agentState) }.maxByOrNull { it.ordinal }!!
+        val messages = ChatService.sharedInbox(this, index).messages()
+        val last = if (messages.length() > 0) messages.getJSONObject(messages.length() - 1) else null
+        val preview = ChatUi.chatPreview(
+            last?.optString("from"), last?.optInt("agent") ?: 0, last?.optString("text"), last?.has("image") == true,
+            together, sides.any { it.lastAgentSeenMs > 0L },
+        )
+        val count = if (index == chat) 0 else ChatService.sides[index].unseenCount
+        val tools = if (together) null else Session.tools(this, index)
+
+        val line = row().apply {
+            tag = "chat-row"; minimumHeight = dp(68); setPadding(dp(2), dp(9), dp(2), dp(9))
+            background = RippleDrawable(ColorStateList.valueOf(tint(c.accent, 40)), null, bg(Color.WHITE, 14))
+            isClickable = true; isFocusable = true
+            press { pick() }
+        }
+        val face = FrameLayout(this)
+        face.addView(portrait(c.line, 1, null, decode(headerPortraitForChat(index), dp(48))), FrameLayout.LayoutParams(dp(48), dp(48)))
+        val state = when (presence) {
+            ChatUi.Presence.WORKING -> c.petal
+            ChatUi.Presence.LISTENING -> c.online
+            ChatUi.Presence.AWAY -> c.away
+            ChatUi.Presence.NEVER -> c.line
+        }
+        face.addView(View(this).apply { background = oval(state, c.surface) }, FrameLayout.LayoutParams(dp(13), dp(13), Gravity.END or Gravity.BOTTOM))
+        line.addView(face, LinearLayout.LayoutParams(dp(50), dp(50)))
+        val words = col()
+        words.addView(label(ChatUi.chatName(index), 15.5f, c.ink, true))
+        words.addView(label(preview, 13f, c.muted).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        line.addView(words, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(13); marginEnd = dp(10) })
+        val end = col().apply { gravity = Gravity.END }
+        if (last != null) end.addView(label(ChatUi.clock(last.optLong("time_ms"), now), 11.5f, c.muted), LinearLayout.LayoutParams(-2, -2))
+        if (count > 0) end.addView(label(if (count > 99) "99+" else "$count", 11f, c.onAccent, true).apply {
+            background = bg(c.accent, 10); gravity = Gravity.CENTER; minWidth = dp(20); setPadding(dp(6), dp(1), dp(6), dp(1))
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(3) })
+        if (tools != null) {
+            val level = ChatUi.toolLevel(tools.used, tools.limit)
+            end.addView(label("${tools.used}", 11.5f, if (level == 2) c.alarm else c.ink, true).apply {
+                background = bg(c.surface, 10).apply { setStroke(dp(1), when (level) { 2 -> c.alarm; 1 -> c.warn; else -> c.line }) }
+                gravity = Gravity.CENTER; minWidth = dp(34); setPadding(dp(8), dp(1), dp(8), dp(2))
+            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+        }
+        line.addView(end)
+        line.contentDescription = ChatUi.chatListLine(index, index == chat, unseen) + ". " + preview +
+            (if (tools != null) ". ${tools.used} tool calls" else "")
+        return line
     }
 
     /** Holding the drop-down puts the chats in a circle around the finger. */
     private fun openWheel(anchor: View): Boolean {
         if (wheel != null) return true
         openList?.dismiss()
+        chatSheet?.dismiss()
         val area = findViewById<View>(android.R.id.content)
         area.getLocationOnScreen(wheelOrigin)
         if (!touched) {
@@ -577,9 +667,9 @@ class MainActivity : Activity() {
         fun round(kind: IconDrawable.Kind, description: String) = icon(kind, c.ink, description).apply {
             background = InsetDrawable(oval(c.surface), dp(6))
         }
-        searchShortcut = round(IconDrawable.Kind.SEARCH, "Search this chat").apply { setOnClickListener { openSearch() } }
+        searchShortcut = round(IconDrawable.Kind.SEARCH, "Search this chat").apply { press { openSearch() } }
         top.addView(searchShortcut, LinearLayout.LayoutParams(dp(48), dp(48)))
-        top.addView(round(IconDrawable.Kind.MENU, "Menu").apply { setOnClickListener { showMenu(it) } },
+        top.addView(round(IconDrawable.Kind.MENU, "Menu").apply { press { showMenu(it) } },
             LinearLayout.LayoutParams(dp(48), dp(48)))
         column.addView(top, LinearLayout.LayoutParams(-1, -2))
 
@@ -695,7 +785,7 @@ class MainActivity : Activity() {
         val line = row().apply { gravity = Gravity.BOTTOM }
         line.addView(icon(IconDrawable.Kind.PLUS, c.accent, "Attach a file or mark urgent").apply {
             background = oval(c.accentSoft)
-            setOnClickListener { showAddMenu(it) }
+            press { showAddMenu(it) }
         }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { bottomMargin = dp(1) })
         input = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
@@ -738,7 +828,7 @@ class MainActivity : Activity() {
         line.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
         sendButton = icon(IconDrawable.Kind.SEND, c.muted, "Send message").apply {
             background = oval(c.chip)
-            setOnClickListener { send() }
+            press { send() }
         }
         line.addView(sendButton, LinearLayout.LayoutParams(dp(48), dp(48)).apply { bottomMargin = dp(1) })
         compose.addView(line, LinearLayout.LayoutParams(-1, -2))
@@ -777,7 +867,7 @@ class MainActivity : Activity() {
         label(words, 14f, if (primary) c.onAccent else c.accent, true).apply {
             gravity = Gravity.CENTER; minHeight = dp(48); setPadding(dp(14), 0, dp(14), 0)
             background = bg(if (primary) c.send else c.accentSoft, 14)
-            setOnClickListener { action() }
+            press { action() }
         }
 
     /** Prompts are local and shared across chats. Choosing one never sends it. */
@@ -1070,7 +1160,7 @@ class MainActivity : Activity() {
         fun button(text: String, color: Int, fillColor: Int?, tap: () -> Unit) = label(text, 14f, color, true).apply {
             gravity = Gravity.CENTER; minHeight = dp(40); minWidth = dp(76); setPadding(dp(18), 0, dp(18), 0)
             background = RippleDrawable(ColorStateList.valueOf(tint(c.accent, 56)), fillColor?.let { bg(it, 20) }, bg(Color.WHITE, 20))
-            setOnClickListener { tap() }
+            press { tap() }
         }
         val buttons = row().apply { gravity = Gravity.END; setPadding(dp(14), dp(10), dp(14), 0) }
         buttons.addView(button("Close", c.muted, null) { dialog.dismiss() })
@@ -1276,7 +1366,7 @@ class MainActivity : Activity() {
         head.addView(label("Copy", 12.5f, c.codeInk, true).apply {
             gravity = Gravity.CENTER; setPadding(dp(12), 0, dp(12), 0); minHeight = dp(34)
             contentDescription = "Copy this code"
-            setOnClickListener { copy(block.code, "Code copied") }
+            press { copy(block.code, "Code copied") }
         })
         box.addView(head, LinearLayout.LayoutParams(-1, -2))
         val code = label(block.code, 12.5f * textScale, c.codeInk).apply {
@@ -1360,7 +1450,7 @@ class MainActivity : Activity() {
                 background = bg(c.surface, 20).apply { setStroke(dp(1), tint(c.accent, 150)) }
                 gravity = Gravity.CENTER; minHeight = dp(40); setPadding(dp(16), dp(8), dp(16), dp(8))
                 contentDescription = "Answer: $choice"
-                setOnClickListener { post(choice, id) }
+                press { post(choice, id) }
             })
         }
     }
@@ -1421,7 +1511,7 @@ class MainActivity : Activity() {
         fun button(text: String, color: Int, fillColor: Int?, delete: Boolean) = label(text, 14f, color, true).apply {
             gravity = Gravity.CENTER; minHeight = dp(40); minWidth = dp(76); setPadding(dp(18), 0, dp(18), 0)
             background = RippleDrawable(ColorStateList.valueOf(tint(c.accent, 56)), fillColor?.let { bg(it, 20) }, bg(Color.WHITE, 20))
-            setOnClickListener { dialog.dismiss(); answerDelete(requestId, delete, done) }
+            press { dialog.dismiss(); answerDelete(requestId, delete, done) }
         }
         val buttons = row().apply { gravity = Gravity.END; setPadding(dp(14), dp(10), dp(14), 0) }
         buttons.addView(button("Keep all", c.muted, null, false))
@@ -1720,7 +1810,7 @@ class MainActivity : Activity() {
                 notice.addView(head)
                 notice.addView(label("Copy new connection", 14f, c.onAccent, true).apply {
                     background = bg(c.accent, 18); gravity = Gravity.CENTER; minHeight = dp(40)
-                    setOnClickListener { copyConnection() }
+                    press { copyConnection() }
                 }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), 0, dp(10), dp(10)) })
             }
             ChatUi.Notice.OFFLINE -> {
@@ -1738,7 +1828,7 @@ class MainActivity : Activity() {
                 notice.addView(head)
                 notice.addView(label("Copy “continue”", 14f, c.onAccent, true).apply {
                     background = bg(c.accent, 18); gravity = Gravity.CENTER; minHeight = dp(44)
-                    setOnClickListener { copy("continue", "Copied. In Arena, paste it and send.") }
+                    press { copy("continue", "Copied. In Arena, paste it and send.") }
                 }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), 0, dp(10), dp(10)) })
             }
             ChatUi.Notice.AWAY -> {
@@ -1752,7 +1842,7 @@ class MainActivity : Activity() {
                 head.addView(words(Battery.CARD_TITLE, Battery.CARD_DETAIL), LinearLayout.LayoutParams(0, -2, 1f))
                 // Closed once, it stays closed. Settings, Keep running still has the row.
                 head.addView(icon(IconDrawable.Kind.CLOSE, c.muted, "Hide this card").apply {
-                    setOnClickListener {
+                    press {
                         getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean(Battery.KEY_CARD_HIDDEN, true).apply()
                         batteryAsk = false
                         renderNotice(ChatUi.Notice.NONE)
@@ -1762,7 +1852,7 @@ class MainActivity : Activity() {
                 notice.addView(label(Battery.CARD_BUTTON, 14f, c.onAccent, true).apply {
                     background = bg(c.accent, 18); gravity = Gravity.CENTER; minHeight = dp(40)
                     // Android asks on its own screen. Where it has none, Settings says what to do.
-                    setOnClickListener {
+                    press {
                         if (!Battery.ask(this@MainActivity)) startActivity(Intent(this@MainActivity, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.RUNNING))
                     }
                 }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), 0, dp(10), dp(10)) })
@@ -1978,7 +2068,7 @@ class MainActivity : Activity() {
                 minimumHeight = dp(48); setPadding(dp(8), dp(6), dp(16), dp(6))
                 background = RippleDrawable(ColorStateList.valueOf(tint(c.accent, 46)), null, bg(Color.WHITE, 13))
                 isClickable = true; isFocusable = true
-                setOnClickListener { list.dismiss(); choice.run() }
+                press { list.dismiss(); choice.run() }
             }
             line.addView(ImageView(this).apply {
                 setImageDrawable(IconDrawable(choice.icon, c.accent, dp(2).toFloat())); background = oval(c.accentSoft)
@@ -2014,7 +2104,7 @@ class MainActivity : Activity() {
             Choice(IconDrawable.Kind.SETTINGS, "Settings") { startActivity(Intent(this, SettingsActivity::class.java)) },
             Choice(if (dark) IconDrawable.Kind.SUN else IconDrawable.Kind.MOON, if (dark) "Light mode" else "Dark mode") {
                 saveDraft()
-                getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("dark", !dark).apply()
+                getSharedPreferences("settings", MODE_PRIVATE).edit().putString(Look.KEY, if (dark) Look.DAY else Look.NIGHT).apply()
                 recreate()
             },
         ))
@@ -2063,7 +2153,7 @@ class MainActivity : Activity() {
             rotation = if (expanded) 180f else 0f
         }, LinearLayout.LayoutParams(dp(36), dp(36)))
         head.contentDescription = "Agents: $active active. " + if (expanded) "Hide progress" else "Show progress"
-        head.setOnClickListener {
+        head.press {
             if (compact) {
                 tasksExpanded = true
                 (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
@@ -2151,7 +2241,7 @@ class MainActivity : Activity() {
                 rotation = if (toggled) 180f - turned else turned
                 if (toggled) animate().rotation(turned).setDuration(200).start()
             }, LinearLayout.LayoutParams(dp(36), dp(36)))
-            head.setOnClickListener {
+            head.press {
                 if (compact) {
                     // With the keyboard up there is no room for the steps: the tap puts it away and opens them.
                     tasksExpanded = true
@@ -2293,7 +2383,7 @@ class MainActivity : Activity() {
         super.onResume()
         if (ChatService.historyCleared) { ChatService.historyCleared = false; recreate(); return }
         val settings = getSharedPreferences("settings", MODE_PRIVATE)
-        val stale = settings.getBoolean("dark", false) != dark || settings.getBoolean(ChatUi.KEY_REPLY_BUBBLES, false) == plainReplies ||
+        val stale = Look.dark(this) != dark || settings.getBoolean(ChatUi.KEY_REPLY_BUBBLES, false) == plainReplies ||
             settings.getString(ChatUi.KEY_TEXT_SIZE, null) != textChoice ||
             settings.getBoolean(ChatUi.KEY_SENDER_LABELS, false) != senderLabels ||
             settings.getBoolean(ChatUi.KEY_ROOMY_TEXT, false) != roomyText ||
@@ -2311,5 +2401,5 @@ class MainActivity : Activity() {
         if (wheel != null) closeWheel() else if (searchBar.visibility == View.VISIBLE) closeSearch() else super.onBackPressed()
     }
     override fun onPause() { ChatService.chatVisible = false; handler.removeCallbacks(tick); closeWheel(); finishTyping(); saveDraft(); saveReadingPosition(); super.onPause() }
-    override fun onDestroy() { openList?.dismiss(); thumbnails.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { openList?.dismiss(); chatSheet?.dismiss(); thumbnails.shutdownNow(); super.onDestroy() }
 }

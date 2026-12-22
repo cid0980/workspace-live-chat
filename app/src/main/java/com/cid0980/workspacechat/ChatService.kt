@@ -380,7 +380,9 @@ class ChatService : Service() {
         /** Once an agent is in its last ten tool calls: the user sends "continue" so the work goes on. */
         internal fun notifyTools(context: Context, chat: Int, tools: Session.Tools) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.createNotificationChannel(NotificationChannel("session", "Agent session", NotificationManager.IMPORTANCE_HIGH))
+            manager.createNotificationChannel(
+                NotificationChannel("session", "Agent session", NotificationManager.IMPORTANCE_HIGH).apply { enableVibration(true) },
+            )
             val words = "Open Arena, type continue and send, so the work goes on."
             val open = PendingIntent.getActivity(
                 context, 90 + chat,
@@ -402,7 +404,11 @@ class ChatService : Service() {
 
         /** [agent] says which agent wrote a message in Together. */
         fun notifyReply(context: Context, text: String, choices: List<String> = emptyList(), chat: Int = current, agent: Int = 0) {
-            if (chatVisible && chat == current) return
+            if (chatVisible && chat == current) {
+                // The reply is in front of you; a short beat says it came.
+                if (replyAlertsEnabled(context, chat)) Buzz.reply(context)
+                return
+            }
             val side = sides[chat]
             val alert = replyAlertsEnabled(context, chat)
             synchronized(side.unseen) {
@@ -445,7 +451,12 @@ class ChatService : Service() {
 
         private fun showReplies(context: Context, choices: List<String>, quiet: Boolean, chat: Int) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.createNotificationChannel(NotificationChannel("replies", "New chat replies", NotificationManager.IMPORTANCE_DEFAULT))
+            // Android fixes how a channel vibrates when it is made, so the two settings have a channel each.
+            val channel = if (Buzz.on(context, Buzz.KEY_REPLIES)) "replies_beat" else "replies"
+            manager.createNotificationChannel(
+                NotificationChannel(channel, if (channel == "replies") "New chat replies, no vibration" else "New chat replies", NotificationManager.IMPORTANCE_DEFAULT)
+                    .apply { if (channel != "replies") { enableVibration(true); vibrationPattern = Buzz.REPLY_PATTERN } },
+            )
             // Each chat has its own request codes, so a tap or an answer goes to the chat the notification is about.
             val code = chat * 20
             val open = PendingIntent.getActivity(context, 2 + code, Intent(context, MainActivity::class.java).apply {
@@ -469,7 +480,7 @@ class ChatService : Service() {
                 .setSemanticAction(Notification.Action.SEMANTIC_ACTION_MARK_AS_READ)
             // A locked phone must be unlocked before it can send a message to the agent.
             if (Build.VERSION.SDK_INT >= 31) { reply.setAuthenticationRequired(true); markRead.setAuthenticationRequired(true) }
-            fun base() = Notification.Builder(context, "replies")
+            fun base() = Notification.Builder(context, channel)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .setAutoCancel(true)

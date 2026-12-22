@@ -35,7 +35,7 @@ import java.util.Locale
  */
 class SettingsActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
-    private val dark get() = prefs.getBoolean("dark", false)
+    private val dark get() = Look.dark(this)
     private val palette get() = Palette(dark)
     private val bg get() = palette.canvas
     private val ink get() = palette.ink
@@ -92,6 +92,8 @@ class SettingsActivity : Activity() {
         const val DIAGNOSTICS = "diagnostics"
         const val ACTIVITY = "activity"
         const val HISTORY = "history"
+        const val VIBRATION = "vibration"
+        const val RULES = "rules"
         /** A question the Connection page opens by itself, when a notification led here to ask it. */
         const val EXTRA_ASK = "ask"
         const val ASK_ROTATE = "rotate"
@@ -104,6 +106,7 @@ class SettingsActivity : Activity() {
             HOME to "Settings", APPEARANCE to "Appearance", NOTIFICATIONS to "Notifications", CONNECTION to "Connection",
             RUNNING to "Keep running", FILES to "Files", ATTACHMENTS to "Attachments", UPDATES to "Updates", ABOUT to "About",
             DIAGNOSTICS to "Diagnostics", ACTIVITY to "Activity", HISTORY to "Chat history",
+            VIBRATION to "Vibration", RULES to "Agent rules",
         )
     }
 
@@ -145,7 +148,7 @@ class SettingsActivity : Activity() {
         }
         if (run != null) {
             box.background = RippleDrawable(ColorStateList.valueOf(tint(palette.accent, 44)), null, ColorDrawable(Color.WHITE))
-            box.setOnClickListener { run() }
+            box.setOnClickListener { Buzz.tap(it); run() }
         }
         val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val head = text(title, 15f, ink, true)
@@ -176,7 +179,16 @@ class SettingsActivity : Activity() {
             ColorStateList.valueOf(tint(if (fillColor == null) palette.accent else Color.WHITE, 56)),
             fillColor?.let { fill(it, 20) }, fill(Color.WHITE, 20),
         )
-        setOnClickListener { tap() }
+        setOnClickListener { Buzz.tap(it); tap() }
+    }
+
+    /** A small outlined button at the end of a row. */
+    private fun pill(label: String, color: Int, tap: () -> Unit) = text(label, 13.5f, color, true).apply {
+        gravity = Gravity.CENTER; minHeight = dp(36); minWidth = dp(72); setPadding(dp(14), 0, dp(14), 0)
+        val edge = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setStroke(dp(1), color) }
+        background = RippleDrawable(ColorStateList.valueOf(tint(color, 44)), edge, fill(Color.WHITE, 18))
+        layoutParams = FrameLayout.LayoutParams(-2, -2)
+        setOnClickListener { Buzz.tap(it); tap() }
     }
 
     private fun closeQuestion() {
@@ -354,6 +366,8 @@ class SettingsActivity : Activity() {
             DIAGNOSTICS -> diagnostics()
             ACTIVITY -> activity()
             HISTORY -> history()
+            VIBRATION -> vibration()
+            RULES -> rules()
             else -> home()
         }
         if (keepScroll > 0) list.post { list.scrollTo(0, keepScroll) }
@@ -397,18 +411,30 @@ class SettingsActivity : Activity() {
         refreshStatus()
 
         val bubbles = prefs.getBoolean(ChatUi.KEY_REPLY_BUBBLES, false)
+        val theme = when (Look.choice(prefs)) { Look.DAY -> "day"; Look.NIGHT -> "night"; else -> "follows phone" }
+        val buttons = Buzz.on(this, Buzz.KEY_BUTTONS)
+        val replies = Buzz.on(this, Buzz.KEY_REPLIES)
         val awake = prefs.getBoolean(ChatService.KEY_STAY_AWAKE, true)
         val allFiles = prefs.getBoolean(PhoneStorage.KEY_READ, false)
         val folder = FileStore(this)
         val store = AttachmentStore(this)
-        val saved = store.listSaved().size
+        val files = store.listSaved()
+        val saved = files.size
+        val full = saved >= AttachmentStore.MAX_FILES || store.storageUsageBytes() >= AttachmentStore.MAX_BYTES
         val version = packageManager.getPackageInfo(packageName, 0)
         val lastActivity = ActivityLog.shared(this).list().firstOrNull()
         val tiles = listOf(
             Tile(APPEARANCE, if (dark) IconDrawable.Kind.MOON else IconDrawable.Kind.SUN, "Appearance",
-                (if (dark) "Dark" else "Light") + (if (bubbles) " · replies in bubbles" else " · plain replies")),
+                "Sakura · $theme" + (if (bubbles) " · bubbles" else "")),
             Tile(NOTIFICATIONS, IconDrawable.Kind.BELL, "Notifications",
                 if (prefs.getBoolean("notify_preview", true)) "Previews shown" else "Previews hidden"),
+            Tile(VIBRATION, IconDrawable.Kind.VIBRATE, "Vibration", when {
+                buttons && replies -> "Buttons and replies"
+                buttons -> "Buttons only"
+                replies -> "Replies only"
+                else -> "Off"
+            }),
+            Tile(RULES, IconDrawable.Kind.RULES, "Agent rules", "${ChatUi.LISTEN_MINUTES} min · ${Session.DEFAULT_LIMIT} calls"),
             Tile(CONNECTION, IconDrawable.Kind.LINK, "Connection", "Address, token, start and stop"),
             Tile(RUNNING, IconDrawable.Kind.PULSE, "Keep running",
                 (if (awake) "Stays awake" else "May sleep") + (if (batteryFree) " · battery unrestricted" else " · battery restricted")),
@@ -419,7 +445,7 @@ class SettingsActivity : Activity() {
                 else -> "Nothing shared"
             }),
             Tile(ATTACHMENTS, IconDrawable.Kind.FILE, "Attachments",
-                if (saved == 0) "None saved" else "$saved ${if (saved == 1) "file" else "files"} · ${formatBytes(store.storageUsageBytes())}"),
+                if (saved == 0) "None saved" else "$saved ${if (saved == 1) "file" else "files"} · ${if (full) "full" else formatBytes(store.storageUsageBytes())}"),
             Tile(ACTIVITY, IconDrawable.Kind.CLOCK, "Activity",
                 lastActivity?.let { "Last: ${ChatUi.clock(it.timeMs, System.currentTimeMillis())}" } ?: "Nothing opened yet"),
             Tile(UPDATES, IconDrawable.Kind.UPDATE, "Updates", "Version ${version.versionName}"),
@@ -432,6 +458,8 @@ class SettingsActivity : Activity() {
             if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(10) })
             column.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         }
+        // The two ways to empty the store are within reach of the first page.
+        if (files.isNotEmpty()) clearUp(store, files)
     }
 
     private fun tileView(tile: Tile): View {
@@ -439,7 +467,7 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(13)); minimumHeight = dp(116)
             background = RippleDrawable(ColorStateList.valueOf(tint(palette.accent, 44)), fill(groupFill, 18), fill(Color.WHITE, 18))
             contentDescription = "${tile.title}. ${tile.summary}"
-            setOnClickListener { go(tile.page) }
+            setOnClickListener { Buzz.tap(it); go(tile.page) }
         }
         box.addView(ImageView(this).apply {
             setImageDrawable(IconDrawable(tile.kind, palette.accent, dp(2).toFloat()))
@@ -452,8 +480,17 @@ class SettingsActivity : Activity() {
     }
 
     private fun appearance() {
-        section()
-        toggle("Dark mode", "dark", false, { "" }, changed = { show() })
+        section("Theme")
+        val chosen = Look.choice(prefs)
+        for ((value, label) in Look.CHOICES) {
+            val row = line(label, "", if (value == chosen) glyph(IconDrawable.Kind.CHECK, palette.accent) else null) {
+                if (value != Look.choice(prefs)) { prefs.edit().putString(Look.KEY, value).apply(); show() }
+            }
+            row.box.stateDescription = if (value == chosen) "Selected" else "Not selected"
+        }
+        caption("Sakura pink by day, plum at night.")
+
+        section("Messages")
         toggle("Replies in bubbles", ChatUi.KEY_REPLY_BUBBLES, false, {
             if (it) "Replies sit in bubbles beside the portrait" else "Replies are plain text on the page"
         })
@@ -472,7 +509,7 @@ class SettingsActivity : Activity() {
         toggle("Higher message contrast", ChatUi.KEY_HIGH_CONTRAST, false, {
             if (it) "Darker message bubbles and stronger reply text" else "Messages use the blossom palette"
         })
-        caption("Blossom pink in light mode, deep plum in dark mode. Your own messages always sit in a bubble.")
+        caption("Your own messages always sit in a bubble.")
 
         section("Text size")
         // The sample is a line of the chat at the chosen size; it changes with the choice.
@@ -500,6 +537,30 @@ class SettingsActivity : Activity() {
         val total = (0..ChatUi.TOGETHER).sumOf { ChatService.sharedInbox(this, it).size() }
         section()
         open("Chat history", if (total == 0) "No messages right now" else "$total ${if (total == 1) "message" else "messages"} in the four chats") { go(HISTORY) }
+    }
+
+    private fun vibration() {
+        section()
+        toggle("Buttons", Buzz.KEY_BUTTONS, true, { if (it) "A short tick under your finger" else "Buttons stay still" })
+        toggle("Replies", Buzz.KEY_REPLIES, true, {
+            if (it) "A soft double beat when a reply arrives, also with its notification" else "Replies arrive without vibration"
+        })
+        lateinit var feel: Line
+        feel = line("Feel the reply beat", "Tap to try it", null) {
+            if (Buzz.on(this, Buzz.KEY_REPLIES)) Buzz.reply(this) else say(feel, "Replies are set to arrive without vibration")
+        }
+        caption("Button ticks also follow the phone's own touch feedback setting.")
+    }
+
+    private fun rules() {
+        section("Asked of every agent")
+        line("Listen for ${ChatUi.LISTEN_MINUTES} minutes", "After your last message; each new message starts it again", null, null)
+        line("At most ${Session.DEFAULT_LIMIT} tool calls", "At ${Session.DEFAULT_LIMIT - 10} it tells you: in Arena, type continue and send", null, null)
+        line("Report the count", "It shows at the top of the chat, with the time to listen until", null, null)
+        caption("The app repeats the time and asks for the count in its answers to the agent, so a long session does not forget. It cannot make an agent obey.")
+        section()
+        copyLine("Copy the rules", "To paste into an Arena chat that has drifted", "Agent rules", "", secret = false) { ChatUi.RULES }
+        copyLine("Copy “continue”", "For a session that stopped or is near its limit", "Continue", "", secret = false) { "continue" }
     }
 
     private fun notifications() {
@@ -779,22 +840,25 @@ class SettingsActivity : Activity() {
         section("Clear up")
         if (theirs.isNotEmpty()) {
             lateinit var row: Line
-            row = line("Delete pictures agents sent", amount(theirs), glyph(IconDrawable.Kind.CLOSE, muted)) {
+            val clear = {
                 ask(row, "The pictures your agents sent are deleted. Their messages stay in the chat, and your own files stay.",
                     confirm = "Delete", cancel = "Keep", danger = true) {
                     store.clearAgentPictures(theirs.map { it.id }.toSet()) { true }
                     show()
                 }
             }
+            val words = "${theirs.size} ${if (theirs.size == 1) "file" else "files"} · agents may clear these"
+            row = line("Pictures agents sent", words, pill("Clear", palette.accent) { clear() }) { clear() }
         }
         lateinit var all: Line
-        all = line("Delete all attachments", amount(saved), glyph(IconDrawable.Kind.CLOSE, muted)) {
+        val empty = {
             ask(all, "Every saved file is deleted, yours too. The chat messages stay, but nothing can be downloaded again.",
-                confirm = "Delete all", cancel = "Keep", danger = true) {
+                confirm = "Delete everything", cancel = "Keep", danger = true) {
                 saved.forEach { store.delete(it.id) }
                 show()
             }
         }
+        all = line("All attachments", amount(saved), pill("Delete all", CORAL) { empty() }) { empty() }
     }
 
     private fun updates() {

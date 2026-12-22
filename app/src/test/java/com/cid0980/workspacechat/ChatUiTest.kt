@@ -467,6 +467,16 @@ class ChatUiTest {
     }
 
     @Test
+    fun theChatSheetSaysWhoSaidTheLastThingOrWhyThereIsNothing() {
+        assertEquals("No agent yet", ChatUi.chatPreview(null, 0, null, false, together = false, agentSeen = false))
+        assertEquals("No messages yet", ChatUi.chatPreview(null, 0, null, false, together = false, agentSeen = true))
+        assertEquals("Nothing said yet", ChatUi.chatPreview(null, 0, null, false, together = true, agentSeen = true))
+        assertEquals("You: Is it fixed?", ChatUi.chatPreview("user", 0, "Is it fixed?", false, together = false, agentSeen = true))
+        assertEquals("Yes. Three things changed:", ChatUi.chatPreview("agent", 0, "**Yes.** Three things changed:", false, together = false, agentSeen = true))
+        assertEquals("Agent 2: I can take the tests.", ChatUi.chatPreview("agent", 2, "I can take the tests.", false, together = true, agentSeen = true))
+    }
+
+    @Test
     fun theLineUnderYourMessageSaysEditedAndRead() {
         assertEquals("9:41 AM · Saved on phone · Not read yet", ChatUi.sentFooter("9:41 AM", urgent = false, edited = false, read = false))
         assertEquals("9:41 AM · Saved on phone · Edited · Not read yet", ChatUi.sentFooter("9:41 AM", urgent = false, edited = true, read = false))
