@@ -374,4 +374,31 @@ class TogetherTest {
         assertEquals("Reply 1", rows.getJSONObject(1).getString("text"))
         assertEquals(added, rows.getJSONObject(rows.length() - 1).getLong("id"))
     }
+
+    @Test
+    fun theAgentsShareOnePlanAndEachChangesOnlyItsOwnStep() {
+        assertTrue(call(1, "/together/plan").body.isNull("plan"))
+        assertEquals(400, call(1, "/together/plan/step", JSONObject().put("step", 1).put("state", "done")).code)
+        val steps = JSONArray().put(JSONObject().put("text", "Storage").put("agent", 2)).put(JSONObject().put("text", "Card").put("agent", 1).put("state", "active")).put(JSONObject().put("text", "Guide"))
+        assertEquals(200, call(1, "/together/plan", JSONObject().put("title", "Shared plan").put("steps", steps)).code)
+
+        // Both work at the same time: neither change is lost.
+        val one = kotlin.concurrent.thread { call(1, "/together/plan/step", JSONObject().put("step", 2).put("state", "done")) }
+        val two = kotlin.concurrent.thread { call(2, "/together/plan/step", JSONObject().put("step", 1).put("state", "active")) }
+        one.join(); two.join()
+        val plan = call(3, "/together/plan").body.getJSONObject("plan").getJSONArray("steps")
+        assertEquals(listOf("active", "done", "pending"), (0..2).map { plan.getJSONObject(it).getString("state") })
+        assertEquals(listOf(2, 1, 0), (0..2).map { plan.getJSONObject(it).getInt("agent") })
+        assertEquals("Agent 2: Storage", ChatUi.planLine(TeamPlan.current(app)!!))
+
+        // It is no message, and nonsense is refused without touching the plan.
+        assertEquals(0, room.messages().length())
+        for (bad in listOf(JSONObject().put("step", 9).put("state", "done"), JSONObject().put("step", 1).put("state", "maybe"), JSONObject().put("step", 1).put("agent", 7), JSONObject().put("step", 1).put("text", " "))) {
+            assertEquals(400, call(1, "/together/plan/step", bad).code)
+        }
+        assertEquals(400, call(1, "/together/plan", JSONObject().put("title", "Empty").put("steps", JSONArray())).code)
+        assertEquals("Shared plan", TeamPlan.current(app)!!.title)
+        ChatService.historyEmptied(app, ChatUi.TOGETHER)
+        assertNull(TeamPlan.current(app))
+    }
 }

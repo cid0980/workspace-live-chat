@@ -258,6 +258,14 @@ object ChatUi {
     fun taskProgress(tasks: List<AgentTask>): String =
         if (tasks.isEmpty()) "" else "${tasks.count { it.state == "done" }}/${tasks.size}"
 
+    /** The line under the name of the shared plan: who is on what now, or what comes next. */
+    fun planLine(plan: TeamPlan): String {
+        fun who(step: TeamPlan.Step) = if (step.agent == 0) step.text else "${agentLabel(step.agent)}: ${step.text}"
+        val now = plan.steps.filter { it.state == "active" }
+        return if (now.isNotEmpty()) now.joinToString(" · ") { who(it) }
+        else plan.steps.firstOrNull { it.state == "pending" }?.let { "Next: ${who(it)}" } ?: "All steps finished"
+    }
+
     /** What the task bar says while the agent works: a small label, the current step and what follows. */
     data class TaskHeadline(val label: String, val title: String, val detail: String)
 

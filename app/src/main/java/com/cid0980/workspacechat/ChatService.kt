@@ -306,6 +306,7 @@ class ChatService : Service() {
             synchronized(side.unseen) { side.unseen.clear(); side.unseenCount = 0 }
             (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(replyNotification(chat))
             Stars(context).clear(chat)
+            if (chat == ChatUi.TOGETHER) TeamPlan.clear(context)
             if (chat == current) historyCleared = true
             StatusWidget.refresh(context)
         }
