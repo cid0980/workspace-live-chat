@@ -81,9 +81,16 @@ class ScreensTest {
         talk(86)
         val activity = chat()
         save(draw(activity.window.decorView), "1-day")
+        // As with the keyboard up: one row on top and less room below. Laid out by hand, as nothing may run in between.
         activity.setCompact(true)
-        idle()
-        save(draw(activity.window.decorView), "2-typing")
+        val decor = activity.window.decorView
+        val height = decor.height * 62 / 100
+        decor.measure(
+            View.MeasureSpec.makeMeasureSpec(decor.width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+        )
+        decor.layout(0, 0, decor.measuredWidth, height)
+        save(draw(decor), "2-typing")
     }
 
     @Test

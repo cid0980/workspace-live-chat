@@ -190,6 +190,7 @@ class MainActivity : Activity() {
     private var editing: Edit? = null
     private var openList: PopupWindow? = null
     private var chatSheet: Dialog? = null
+    private var stoppedArt: View? = null
     private var sendLook = -1
     private var jumpShown = false
     /** True while the chat glides to the newest message after "Jump to latest". */
@@ -235,10 +236,10 @@ class MainActivity : Activity() {
     private fun setText(view: TextView, text: String) { if (view.text.toString() != text) view.text = text }
     /** A click with a short tick under the finger. */
     private fun View.press(run: (View) -> Unit) = setOnClickListener { Buzz.tap(it); run(it) }
-    private fun picture(resource: Int, radius: Int, description: String) = ImageView(this).apply {
+    /** A cutout picture standing on whatever is behind it. */
+    private fun picture(resource: Int, description: String) = ImageView(this).apply {
         setImageResource(resource)
-        scaleType = ImageView.ScaleType.CENTER_CROP
-        background = bg(c.chip, radius); clipToOutline = true
+        scaleType = ImageView.ScaleType.FIT_CENTER
         contentDescription = description
     }
     /** Round portrait with a thin ring, used in the banner and beside replies. */
@@ -707,6 +708,7 @@ class MainActivity : Activity() {
         show(headerSpace, compact)
         show(compactStatus, compact)
         show(compactChip, compact && !shared && compactChip.text.isNotEmpty())
+        stoppedArt?.let { show(it, !compact) }
     }
 
     private fun meterShape(level: Int, radius: Int) = bg(c.surface, radius, true).apply {
@@ -740,7 +742,7 @@ class MainActivity : Activity() {
     private fun buildTypingRow(): LinearLayout {
         val line = row().apply { gravity = Gravity.BOTTOM; visibility = View.GONE; setPadding(0, 0, 0, dp(12)) }
         // She is at her desk while the answer is written.
-        line.addView(picture(R.drawable.character_working_small, 20, "Assistant working").apply {
+        line.addView(picture(R.drawable.character_working_small, "Assistant working").apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(8) })
         val bubble = row().apply { background = bubbleShape(Style.AGENT, true); setPadding(dp(14), dp(10), dp(14), dp(10)) }
@@ -1779,6 +1781,11 @@ class MainActivity : Activity() {
     }
 
     /** The card above the typing box: the bridge got a new address, the bridge is offline, or nobody is listening. */
+    private fun continueButton() = label("Copy “continue”", 14f, c.onAccent, true).apply {
+        background = bg(c.accent, 22); gravity = Gravity.CENTER; minHeight = dp(44)
+        press { copy("continue", "Copied. In Arena, paste it and send.") }
+    }
+
     private fun renderNotice(kind: ChatUi.Notice, session: String = "") {
         val standIn = ChatService.secondUrl != null && (ChatService.url == null || ChatService.addressPending)
         val detail = when (kind) {
@@ -1789,6 +1796,8 @@ class MainActivity : Activity() {
         if (kind == lastNotice && detail == lastNoticeDetail) return
         lastNotice = kind; lastNoticeDetail = detail
         notice.removeAllViews()
+        stoppedArt = null
+        notice.background = if (kind == ChatUi.Notice.STOPPED) null else bg(c.surface, 16, true)
         show(notice, kind != ChatUi.Notice.NONE)
         val head = row().apply { setPadding(dp(8), dp(8), dp(4), dp(8)) }
         fun words(title: String, detail: String) = col().apply {
@@ -1798,7 +1807,7 @@ class MainActivity : Activity() {
         }
         when (kind) {
             ChatUi.Notice.ADDRESS -> {
-                head.addView(picture(R.drawable.character_waiting, 14, "Assistant waiting"), LinearLayout.LayoutParams(dp(44), dp(44)))
+                head.addView(picture(R.drawable.character_waiting, "Assistant waiting"), LinearLayout.LayoutParams(dp(44), dp(44)))
                 head.addView(words("The bridge has a new address", detail),
                     LinearLayout.LayoutParams(0, -2, 1f))
                 head.addView(icon(IconDrawable.Kind.CLOSE, c.muted, "Hide this card").apply {
@@ -1814,31 +1823,41 @@ class MainActivity : Activity() {
                 }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), 0, dp(10), dp(10)) })
             }
             ChatUi.Notice.OFFLINE -> {
-                head.addView(picture(R.drawable.character_connection_help, 14, "Assistant offering connection help"), LinearLayout.LayoutParams(dp(44), dp(44)))
+                head.addView(picture(R.drawable.character_connection_help, "Assistant offering connection help"), LinearLayout.LayoutParams(dp(44), dp(44)))
                 head.addView(words("The bridge is offline", detail),
                     LinearLayout.LayoutParams(0, -2, 1f))
                 notice.addView(head)
             }
-            ChatUi.Notice.LIMIT, ChatUi.Notice.STOPPED -> {
-                val near = kind == ChatUi.Notice.LIMIT
-                head.addView(picture(if (near) R.drawable.character_waiting else R.drawable.character_offline, 14, if (near) "Assistant waiting" else "Assistant asleep"),
-                    LinearLayout.LayoutParams(dp(56), dp(56)))
-                head.addView(words(if (near) "Your agent is near its tool limit" else "Your agent stopped early", detail),
-                    LinearLayout.LayoutParams(0, -2, 1f))
+            ChatUi.Notice.LIMIT -> {
+                head.addView(picture(R.drawable.character_waiting, "Assistant waiting"), LinearLayout.LayoutParams(dp(60), dp(60)))
+                head.addView(words("Your agent is near its tool limit", detail), LinearLayout.LayoutParams(0, -2, 1f))
                 notice.addView(head)
-                notice.addView(label("Copy “continue”", 14f, c.onAccent, true).apply {
-                    background = bg(c.accent, 18); gravity = Gravity.CENTER; minHeight = dp(44)
-                    press { copy("continue", "Copied. In Arena, paste it and send.") }
-                }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), 0, dp(10), dp(10)) })
+                notice.addView(continueButton(), LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), 0, dp(10), dp(10)) })
+            }
+            ChatUi.Notice.STOPPED -> {
+                // She fell asleep, in the open on the page; the picture gives way while the keyboard is up.
+                val art = picture(R.drawable.character_offline, "Assistant asleep")
+                stoppedArt = art
+                show(art, !compact)
+                notice.addView(art, LinearLayout.LayoutParams(-1, dp(170)))
+                notice.addView(label("Your agent stopped early", 16f, c.ink, true).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(4), 0, 0)
+                }, LinearLayout.LayoutParams(-1, -2))
+                notice.addView(label(detail, 13f, c.muted).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(20), dp(3), dp(20), 0); setLineSpacing(0f, 1.1f)
+                }, LinearLayout.LayoutParams(-1, -2))
+                notice.addView(continueButton().apply { setPadding(dp(34), 0, dp(34), 0) }, LinearLayout.LayoutParams(-2, -2).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10); bottomMargin = dp(8)
+                })
             }
             ChatUi.Notice.AWAY -> {
-                head.addView(picture(R.drawable.character_waiting, 14, "Assistant is away"), LinearLayout.LayoutParams(dp(44), dp(44)))
+                head.addView(picture(R.drawable.character_waiting, "Assistant is away"), LinearLayout.LayoutParams(dp(44), dp(44)))
                 head.addView(words("No recent agent contact", "Your messages are saved; check Arena if a reply is delayed."),
                     LinearLayout.LayoutParams(0, -2, 1f))
                 notice.addView(head)
             }
             ChatUi.Notice.BATTERY -> {
-                head.addView(picture(R.drawable.character_offline, 14, "Assistant asleep"), LinearLayout.LayoutParams(dp(44), dp(44)))
+                head.addView(picture(R.drawable.character_offline, "Assistant asleep"), LinearLayout.LayoutParams(dp(44), dp(44)))
                 head.addView(words(Battery.CARD_TITLE, Battery.CARD_DETAIL), LinearLayout.LayoutParams(0, -2, 1f))
                 // Closed once, it stays closed. Settings, Keep running still has the row.
                 head.addView(icon(IconDrawable.Kind.CLOSE, c.muted, "Hide this card").apply {
@@ -2205,11 +2224,11 @@ class MainActivity : Activity() {
         if (tasks.isNotEmpty() && headline.label == "DONE") {
             // Every step is finished: show the approved completion illustration.
             lastProgress = 1f
-            head.addView(picture(R.drawable.character_task_completed, 21, "All steps finished"), LinearLayout.LayoutParams(dp(42), dp(42)))
+            head.addView(picture(R.drawable.character_task_completed, "All steps finished"), LinearLayout.LayoutParams(dp(42), dp(42)))
         } else if (tasks.isNotEmpty()) {
             val share = done / tasks.size.toFloat()
             val active = if (tasks.any { it.state == "active" }) 1f / tasks.size else 0f
-            head.addView(picture(R.drawable.character_working_small, 20, "Assistant working").apply {
+            head.addView(picture(R.drawable.character_working_small, "Assistant working").apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(7) })
             head.addView(ProgressRing(this, c.chip, c.accent, c.ink).apply {
@@ -2219,7 +2238,7 @@ class MainActivity : Activity() {
             lastProgress = share
         } else {
             lastProgress = 0f
-            head.addView(picture(R.drawable.character_working_small, 21, "Assistant working"), LinearLayout.LayoutParams(dp(42), dp(42)))
+            head.addView(picture(R.drawable.character_working_small, "Assistant working"), LinearLayout.LayoutParams(dp(42), dp(42)))
         }
         val words = col().apply { setPadding(dp(11), 0, dp(4), 0) }
         if (listShown) {
