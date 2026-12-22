@@ -76,6 +76,7 @@ val copyRobolectricRuntime by tasks.registering(Sync::class) {
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     useJUnit()
+    testLogging.showStandardStreams = true
     dependsOn(copyRobolectricRuntime)
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricRuntimeDir.get().asFile.absolutePath)
