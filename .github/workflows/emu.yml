@@ -1,0 +1,59 @@
+name: Emulator check
+on:
+  push:
+    branches: [emu-check]
+permissions:
+  contents: read
+jobs:
+  keyboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: cloudflare/cloudflared
+          ref: 872b241f94871665c1c157adefcf90c11f0ead96 # 2026.10.7
+          path: cloudflared-src
+          persist-credentials: false
+      - uses: actions/setup-go@7a3fe6cf4cb3a834922a1244abfce67bcef6a0c5 # v6.2.0
+        with:
+          go-version-file: cloudflared-src/go.mod
+          cache: false
+      - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@4d9f0ba0025fe599b4ebab900eb7f3a1d93ef4c2 # v5.0.0
+        with:
+          gradle-version: '8.10.2'
+      - name: Build the app with a stand-in for the tunnel, which an emulator cannot run
+        run: |
+          mkdir -p app/src/main/jniLibs/x86_64
+          printf 'package main\nimport (\n"fmt"\n"time"\n)\nfunc main() {\nfmt.Println("https://emulator-check-not-real-7f3a9c2e.trycloudflare.com")\nfmt.Println("Registered tunnel connection")\nfor {\ntime.Sleep(time.Hour)\n}\n}\n' > "$RUNNER_TEMP/standin.go"
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o app/src/main/jniLibs/x86_64/libcloudflared.so "$RUNNER_TEMP/standin.go"
+          sed -i 's/abiFilters += "arm64-v8a"/abiFilters += "arm64-v8a"; abiFilters += "x86_64"/' app/build.gradle.kts
+          gradle --no-daemon -q assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/fixed.apk"
+      - name: Let the runner use hardware virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          script: python3 .github/emu/new.py "$RUNNER_TEMP/fixed.apk"
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: emulator-shots
+          path: shots
+          retention-days: 1
+          if-no-files-found: ignore
