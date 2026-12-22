@@ -44,10 +44,10 @@ class Palette(dark: Boolean, strongBubbles: Boolean = false, private val shade: 
     val warn = Color.rgb(229, 162, 58)
     val alarm = Color.rgb(224, 86, 91)
     /** Code boxes are dark in both modes so logs read the same everywhere. */
-    val code = if (dark) Color.rgb(22, 16, 19) else Color.rgb(46, 36, 41)
-    val codeHead = if (dark) Color.rgb(38, 29, 33) else Color.rgb(66, 53, 59)
-    val codeInk = Color.rgb(246, 236, 239)
-    val codeMuted = Color.rgb(201, 182, 189)
+    val code = tone(if (dark) Color.rgb(22, 16, 19) else Color.rgb(46, 36, 41))
+    val codeHead = tone(if (dark) Color.rgb(38, 29, 33) else Color.rgb(66, 53, 59))
+    val codeInk = tone(Color.rgb(246, 236, 239))
+    val codeMuted = tone(Color.rgb(201, 182, 189))
     /** Search hits are amber with dark letters in both modes, so they read the same on every bubble. */
     val searchHit = Color.rgb(255, 228, 150)
     val searchCurrent = Color.rgb(255, 176, 66)
