@@ -307,7 +307,7 @@ class MainActivityTest {
 
         val dialog = ShadowDialog.getLatestDialog() as android.app.AlertDialog
         assertTrue(dialog.isShowing)
-        assertEquals("Leave this chat?", dialog.title.toString())
+        assertEquals("Leave this chat?", (dialog.findViewById<TextView>(android.R.id.alertTitle)).text.toString())
         assertEquals("Stay", dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).text.toString())
         assertEquals("Exit", dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).text.toString())
         dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
