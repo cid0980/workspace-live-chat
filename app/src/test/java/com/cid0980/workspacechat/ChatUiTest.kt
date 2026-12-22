@@ -467,11 +467,41 @@ class ChatUiTest {
     }
 
     @Test
+    fun theChatSheetSaysWhoSaidTheLastThingOrWhyThereIsNothing() {
+        assertEquals("No agent yet", ChatUi.chatPreview(null, 0, null, false, together = false, agentSeen = false))
+        assertEquals("No messages yet", ChatUi.chatPreview(null, 0, null, false, together = false, agentSeen = true))
+        assertEquals("Nothing said yet", ChatUi.chatPreview(null, 0, null, false, together = true, agentSeen = true))
+        assertEquals("You: Is it fixed?", ChatUi.chatPreview("user", 0, "Is it fixed?", false, together = false, agentSeen = true))
+        assertEquals("Yes. Three things changed:", ChatUi.chatPreview("agent", 0, "**Yes.** Three things changed:", false, together = false, agentSeen = true))
+        assertEquals("Agent 2: I can take the tests.", ChatUi.chatPreview("agent", 2, "I can take the tests.", false, together = true, agentSeen = true))
+    }
+
+    @Test
     fun theLineUnderYourMessageSaysEditedAndRead() {
         assertEquals("9:41 AM · Saved on phone · Not read yet", ChatUi.sentFooter("9:41 AM", urgent = false, edited = false, read = false))
         assertEquals("9:41 AM · Saved on phone · Edited · Not read yet", ChatUi.sentFooter("9:41 AM", urgent = false, edited = true, read = false))
         assertEquals("Urgent · 9:41 AM · Saved on phone · Edited · Read by agent", ChatUi.sentFooter("9:41 AM", urgent = true, edited = true, read = true))
         assertEquals("9:41 AM · Saved on phone · Edited after earlier version was read · Not read yet", ChatUi.sentFooter("9:41 AM", false, true, false, readBeforeEdit = true))
         assertEquals("9:41 AM · Saved on phone · Edited after earlier version was read · Read by Agent 2", ChatUi.sentFooterTogether("9:41 AM", false, true, listOf(2), readBeforeEdit = true))
+    }
+
+    @Test
+    fun listeningEndsAfterTheLastMessageAndSilenceBeforeThatIsNoticed() {
+        assertEquals(0L, ChatUi.listenUntil(0L))
+        val until = ChatUi.listenUntil(1_000_000L)
+        assertEquals(1_000_000L + ChatUi.LISTEN_MINUTES * 60_000L, until)
+        val now = 2_000_000L
+        val quiet = now - ChatUi.STOPPED_AFTER_MS - 1
+        assertFalse(ChatUi.stoppedEarly(now, 0L, "idle", until))
+        assertFalse(ChatUi.stoppedEarly(now, now - 1_000L, "idle", until))
+        assertTrue(ChatUi.stoppedEarly(now, quiet, "idle", until))
+        // A working agent may be silent for longer, and leaving after the time asked for is fine.
+        assertFalse(ChatUi.stoppedEarly(now, quiet, "working", until))
+        assertFalse(ChatUi.stoppedEarly(until + 1, quiet, "idle", until))
+    }
+
+    @Test
+    fun theToolCountWarnsAtFourFifthsAndAgainForTheLastTen() {
+        assertEquals(listOf(0, 1, 1, 2, 2), listOf(199, 200, 239, 240, 250).map { ChatUi.toolLevel(it, 250) })
     }
 }

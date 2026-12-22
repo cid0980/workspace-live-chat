@@ -123,18 +123,26 @@ gradle --no-daemon assembleDebug
 
 Release packaging requires `SIGNING_KEYSTORE_PATH` and `SIGNING_STORE_PASS`; do not place either value in Git or a shell command literal. CI tests the Go patch, Android unit tests, and a debug build. Pushes and manual CI runs also upload `workspace-live-chat-debug-apk` for device testing (1-day retention); debug builds have a different signature and cannot update a release-signed installation. A successful build still needs a device/network smoke test to verify Cloudflare registration.
 
+## The top of the chat
+
+It shows which chat is open, whether its agent is listening, the tool calls its Arena session has used (of 250) and until when it is asked to listen (50 minutes after your last message). The app cannot count an agent's tool calls: the agent sends `tool_calls` with its requests, and every answer about the chats carries `session` with the time and a note about what is missing. A card offers **Copy "continue"** near the limit, or when an agent stopped early. A tap on the chat's name opens all chats with their last lines and counts.
+
+The store holds 100 files or 100 MB. Agents may delete the pictures they sent (`POST /attachments/clear`); when the store is full the oldest of those make room. Your own files are only deleted by you.
+
 ## Settings and access
 
-The ⋯ menu opens Settings. Its first page shows the bridge status (a tap leads to **Connection**), a one-tap copy of URL + token, and a grid of nine categories, two side by side; each one says what is chosen in it and opens a page of its own:
+The ⋯ menu opens Settings. Its first page shows the bridge status (a tap leads to **Connection**), a one-tap copy of URL + token, and a grid of eleven categories, two side by side; each one says what is chosen in it and opens a page of its own:
 
 | Category | What is on its page |
 | --- | --- |
-| **Appearance** | Dark mode, replies in bubbles, text size |
+| **Appearance** | Day, night or the phone's theme, replies in bubbles, text size |
 | **Notifications** | Message previews, New address is live |
+| **Vibration** | A tick under buttons, a double beat when a reply arrives; each has a switch |
+| **Agent rules** | What every agent is asked to do, **Copy the rules** and **Copy "continue"** |
 | **Connection** | **Bridge status** and **Address check** (both read-only), **Wrong tokens** (how many, and the lock when there is one), for each of the three chats a **Copy Chat N prompt** row (for a new Arena chat: handoff link, the pointer to `/guide`, the request to keep listening for 50 minutes after the last message, which agent the chat is in Together, plus live URL and that chat's token) and a **Copy Chat N connection** row (one line that points at the guide, URL + token), the **Second route** switch, stop or start the bridge, rotate the token (of the chat that is open in the app) |
 | **Keep running** | Keep the phone awake, Battery use, the steps for this make of phone (where it has a battery saver of its own), **Start after a restart**, **Cloudflare diagnostics** (a page with the last addresses, the report and a token-free **Copy report**) |
 | **Files** | The selected folder and **Revoke folder access** (dimmed until a folder is shared), all files access and **Let the agent add files** |
-| **Attachments** | Every saved attachment by name and size; a tap asks before deleting it |
+| **Attachments** | Every saved attachment by name and size; a tap asks before deleting it. **Clear up** (also on the first page) deletes the pictures agents sent, or everything, after a question |
 | **Activity** | What the agent did with files, newest first, and **Clear the list** |
 | **Updates** | The installed version, **Check for update**, and **Tell me when an update is ready** |
 | **About** | Version, developer, source, and what the app can reach |

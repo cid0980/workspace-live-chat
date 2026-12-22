@@ -89,7 +89,7 @@ class StatusWidget : AppWidgetProvider() {
         }
 
         fun poseArt(pose: ChatUi.Pose): Int = when (pose) {
-            ChatUi.Pose.CALM -> R.drawable.workspace_avatar
+            ChatUi.Pose.CALM -> R.drawable.workspace_portrait
             ChatUi.Pose.WORKING -> R.drawable.character_working_small
             ChatUi.Pose.DONE -> R.drawable.character_done
             ChatUi.Pose.WAITING -> R.drawable.character_waiting

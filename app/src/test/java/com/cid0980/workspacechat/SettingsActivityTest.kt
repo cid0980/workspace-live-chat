@@ -122,7 +122,9 @@ class SettingsActivityTest {
         assertSame(tileOf(root, "Appearance").parent, tileOf(root, "Notifications").parent)
         assertNotEquals(tileOf(root, "Appearance").parent, tileOf(root, "Connection").parent)
         // A category says what is chosen in it.
-        assertEquals(listOf("Appearance", "Light · plain replies"), texts(tileOf(root, "Appearance")))
+        assertEquals(listOf("Appearance", "Sakura · follows phone"), texts(tileOf(root, "Appearance")))
+        assertEquals(listOf("Vibration", "Buttons and replies"), texts(tileOf(root, "Vibration")))
+        assertEquals(listOf("Agent rules", "50 min · 250 calls"), texts(tileOf(root, "Agent rules")))
         assertEquals(listOf("Notifications", "Previews shown"), texts(tileOf(root, "Notifications")))
         assertEquals(listOf("Keep running", "Stays awake · battery restricted"), texts(tileOf(root, "Keep running")))
         assertEquals(listOf("Files", "Nothing shared"), texts(tileOf(root, "Files")))
@@ -135,6 +137,7 @@ class SettingsActivityTest {
 
         for ((title, page) in listOf(
             "Appearance" to SettingsActivity.APPEARANCE, "Notifications" to SettingsActivity.NOTIFICATIONS,
+            "Vibration" to SettingsActivity.VIBRATION, "Agent rules" to SettingsActivity.RULES,
             "Connection" to SettingsActivity.CONNECTION, "Keep running" to SettingsActivity.RUNNING,
             "Files" to SettingsActivity.FILES, "Attachments" to SettingsActivity.ATTACHMENTS,
             "Activity" to SettingsActivity.ACTIVITY, "Updates" to SettingsActivity.UPDATES, "About" to SettingsActivity.ABOUT,
@@ -163,7 +166,7 @@ class SettingsActivityTest {
     fun theGridSaysWhatWasChosenInACategory() {
         val controller = start()
         val root = controller.get().findViewById<ViewGroup>(android.R.id.content)
-        assertNotNull(text(root, "Light · plain replies"))
+        assertNotNull(text(root, "Sakura · follows phone"))
 
         // The user goes into Appearance and Notifications, changes things, and comes back.
         controller.pause()
@@ -173,7 +176,7 @@ class SettingsActivityTest {
         controller.resume()
         shadowOf(Looper.getMainLooper()).idle()
 
-        assertNotNull(text(root, "Dark · replies in bubbles"))
+        assertNotNull(text(root, "Sakura · night · bubbles"))
         assertNotNull(text(root, "Previews hidden"))
         assertNotNull(text(root, "May sleep · battery restricted"))
         assertNotNull(text(root, "Waiting for Android's permission"))
@@ -254,12 +257,14 @@ class SettingsActivityTest {
         assertTrue(prefs.getBoolean(ChatUi.KEY_REPLY_BUBBLES, false))
         assertNotNull(text(look, "Replies sit in bubbles beside the portrait"))
 
-        // Dark mode redraws the page in the other palette and stays a switch.
-        rowOf(look, "Dark mode").performClick()
+        // Night redraws the page in the other palette and stays chosen.
+        assertEquals("Selected", rowOf(look, "Follow the phone").stateDescription)
+        rowOf(look, "Night").performClick()
         shadowOf(Looper.getMainLooper()).idle()
-        assertTrue(prefs.getBoolean("dark", false))
-        assertEquals("On", rowOf(look, "Dark mode").stateDescription)
-        assertEquals(Palette(true).ink, text(look, "Dark mode")!!.currentTextColor)
+        assertEquals(Look.NIGHT, prefs.getString(Look.KEY, null))
+        assertEquals("Selected", rowOf(look, "Night").stateDescription)
+        assertEquals("Not selected", rowOf(look, "Day").stateDescription)
+        assertEquals(Palette(true).ink, text(look, "Night")!!.currentTextColor)
     }
 
     @Test
@@ -562,6 +567,76 @@ class SettingsActivityTest {
         assertEquals(listOf("notes.txt"), store.listSaved().map { it.name })
         assertNull(text(root, "holiday.jpg"))
         assertNotNull(text(root, "1 file · 2 kB of 100 MB"))
+    }
+
+    @Test
+    fun agentPicturesOrEverythingCanBeClearedAtOnceAfterAQuestion() {
+        val store = AttachmentStore(app)
+        store.saveBytes("art.png", "image/png", ByteArray(3_000), agent = 1)
+        store.saveBytes("notes.txt", "text/plain", ByteArray(2_000))
+        val root = open(SettingsActivity.ATTACHMENTS)
+
+        val pictures = rowOf(root, "Pictures agents sent")
+        assertEquals(listOf("Pictures agents sent", "1 file · agents may clear these", "Clear"), texts(pictures))
+        pictures.performClick()
+        assertEquals(2, store.listSaved().size)
+        text(root, "Delete")!!.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("notes.txt"), store.listSaved().map { it.name })
+
+        rowOf(root, "All attachments").performClick()
+        text(root, "Delete everything")!!.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, store.listSaved().size)
+        assertNotNull(text(root, "No saved attachments"))
+    }
+
+    @Test
+    fun theFirstPageCanEmptyTheStoreToo() {
+        AttachmentStore(app).saveBytes("art.png", "image/png", ByteArray(3_000), agent = 1)
+        val root = open()
+        assertNotNull(text(root, "1 file · agents may clear these"))
+        text(root, "Delete all")!!.performClick()
+        assertEquals(1, AttachmentStore(app).listSaved().size)
+        text(root, "Delete everything")!!.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, AttachmentStore(app).listSaved().size)
+    }
+
+    @Test
+    fun vibrationHasASwitchForButtonsAndOneForReplies() {
+        val root = open(SettingsActivity.VIBRATION)
+        val replies = rowOf(root, "Replies")
+        assertEquals("On", replies.stateDescription)
+        replies.performClick()
+        assertFalse(Buzz.on(app, Buzz.KEY_REPLIES))
+        assertTrue(Buzz.on(app, Buzz.KEY_BUTTONS))
+        rowOf(root, "Feel the reply beat").performClick()
+        assertNotNull(text(root, "Replies are set to arrive without vibration"))
+    }
+
+    @Test
+    fun theAgentRulesCanBeReadAndCopied() {
+        val root = open(SettingsActivity.RULES)
+        assertNotNull(text(root, "Listen for 50 minutes"))
+        rowOf(root, "Copy the rules").performClick()
+        val clipboard = app.getSystemService(android.content.ClipboardManager::class.java)
+        val copied = clipboard.primaryClip!!.getItemAt(0).text.toString()
+        assertEquals(ChatUi.RULES, copied)
+        assertTrue(copied, copied.contains("until 50 minutes after my last message") && copied.contains("tool_calls"))
+    }
+
+    @Test
+    fun theThemeFollowsThePhoneUntilOneIsChosen() {
+        assertEquals(Look.PHONE, Look.choice(prefs))
+        // A choice made with the old dark mode switch still counts.
+        prefs.edit().putBoolean("dark", true).commit()
+        assertEquals(Look.NIGHT, Look.choice(prefs))
+        prefs.edit().putString(Look.KEY, Look.DAY).commit()
+        assertFalse(Look.dark(app))
+        prefs.edit().putString(Look.KEY, Look.PHONE).commit()
+        RuntimeEnvironment.setQualifiers("+night")
+        assertTrue(Look.dark(app))
     }
 
     @Test

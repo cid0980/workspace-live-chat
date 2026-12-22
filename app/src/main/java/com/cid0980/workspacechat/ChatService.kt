@@ -94,6 +94,8 @@ class ChatService : Service() {
         const val BRIDGE_NOTIFICATION = 1
         const val ADDRESS_NOTIFICATION = 3
         const val LOCK_NOTIFICATION = 4
+        /** And the two after it, one for each chat. */
+        const val SESSION_NOTIFICATION = 20
         /** Replies of each chat have a notification of their own, so answering one never lands in another chat. */
         const val REPLY_NOTIFICATION_2 = 7
         const val REPLY_NOTIFICATION_3 = 8
@@ -122,7 +124,7 @@ class ChatService : Service() {
             val builder = Notification.Builder(context, "bridge").setContentTitle(notice.title)
                 .setContentText(notice.text)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setLargeIcon(android.graphics.BitmapFactory.decodeResource(context.resources, R.drawable.workspace_avatar))
+                .setLargeIcon(android.graphics.BitmapFactory.decodeResource(context.resources, R.drawable.workspace_portrait))
                 .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
                 .addAction(Notification.Action.Builder(null, "Stop", stop).build())
                 .setOnlyAlertOnce(true)
@@ -375,9 +377,38 @@ class ChatService : Service() {
             }
         }
 
+        /** Once an agent is in its last ten tool calls: the user sends "continue" so the work goes on. */
+        internal fun notifyTools(context: Context, chat: Int, tools: Session.Tools) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(
+                NotificationChannel("session", "Agent session", NotificationManager.IMPORTANCE_HIGH).apply { enableVibration(true) },
+            )
+            val words = "Open Arena, type continue and send, so the work goes on."
+            val open = PendingIntent.getActivity(
+                context, 90 + chat,
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val notification = Notification.Builder(context, "session")
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("${ChatUi.chatName(chat)}: ${tools.used} of ${tools.limit} tool calls")
+                .setContentText(words)
+                .setStyle(Notification.BigTextStyle().bigText(words))
+                .setAutoCancel(true)
+                .setContentIntent(open)
+                .build()
+            try { manager.notify(SESSION_NOTIFICATION + chat, notification) } catch (_: SecurityException) {
+                // Notifications are declined; the header still shows the count.
+            }
+        }
+
         /** [agent] says which agent wrote a message in Together. */
         fun notifyReply(context: Context, text: String, choices: List<String> = emptyList(), chat: Int = current, agent: Int = 0) {
-            if (chatVisible && chat == current) return
+            if (chatVisible && chat == current) {
+                // The reply is in front of you; a short beat says it came.
+                if (replyAlertsEnabled(context, chat)) Buzz.reply(context)
+                return
+            }
             val side = sides[chat]
             val alert = replyAlertsEnabled(context, chat)
             synchronized(side.unseen) {
@@ -420,7 +451,12 @@ class ChatService : Service() {
 
         private fun showReplies(context: Context, choices: List<String>, quiet: Boolean, chat: Int) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.createNotificationChannel(NotificationChannel("replies", "New chat replies", NotificationManager.IMPORTANCE_DEFAULT))
+            // Android fixes how a channel vibrates when it is made, so the two settings have a channel each.
+            val channel = if (Buzz.on(context, Buzz.KEY_REPLIES)) "replies_beat" else "replies"
+            manager.createNotificationChannel(
+                NotificationChannel(channel, if (channel == "replies") "New chat replies, no vibration" else "New chat replies", NotificationManager.IMPORTANCE_DEFAULT)
+                    .apply { if (channel != "replies") { enableVibration(true); vibrationPattern = Buzz.REPLY_PATTERN } },
+            )
             // Each chat has its own request codes, so a tap or an answer goes to the chat the notification is about.
             val code = chat * 20
             val open = PendingIntent.getActivity(context, 2 + code, Intent(context, MainActivity::class.java).apply {
@@ -444,7 +480,7 @@ class ChatService : Service() {
                 .setSemanticAction(Notification.Action.SEMANTIC_ACTION_MARK_AS_READ)
             // A locked phone must be unlocked before it can send a message to the agent.
             if (Build.VERSION.SDK_INT >= 31) { reply.setAuthenticationRequired(true); markRead.setAuthenticationRequired(true) }
-            fun base() = Notification.Builder(context, "replies")
+            fun base() = Notification.Builder(context, channel)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .setAutoCancel(true)
@@ -461,7 +497,7 @@ class ChatService : Service() {
                 val people = HashMap<Int, Person>()
                 fun agent(number: Int) = people.getOrPut(number) {
                     Person.Builder().setName(if (shared) ChatUi.agentName(chat, true, number).substringBefore(" · ") else name)
-                        .setIcon(android.graphics.drawable.Icon.createWithResource(context, R.drawable.workspace_avatar)).build()
+                        .setIcon(android.graphics.drawable.Icon.createWithResource(context, R.drawable.workspace_portrait)).build()
                 }
                 val you = Person.Builder().setName("You").build()
                 val style = Notification.MessagingStyle(you)

@@ -301,6 +301,62 @@ class ChatServerTest {
         assertFalse(AttachmentStore(app).listSaved().any { it.name == "chart.png" })
     }
 
+    @Test
+    fun answersSayHowLongToStayAndTheToolCount() {
+        val first = get("/chat/unread").body.getJSONObject("session")
+        assertFalse(first.has("listen_until_ms"))
+        assertTrue(first.getString("note").contains("tool_calls"))
+
+        inbox.add("user", "Hello")
+        val sent = inbox.messages().getJSONObject(0).getLong("time_ms")
+        val session = post("/agent/status", JSONObject().put("state", "working").put("tool_calls", 86)).body.getJSONObject("session")
+        assertEquals(sent + ChatUi.LISTEN_MINUTES * 60_000L, session.getLong("listen_until_ms"))
+        assertEquals(ChatUi.LISTEN_MINUTES, session.getInt("listen_minutes_left"))
+        assertEquals(86, session.getInt("tool_calls"))
+        assertEquals(Session.DEFAULT_LIMIT, session.getInt("tool_limit"))
+        assertFalse(session.getString("note").contains("tool_calls"))
+        assertEquals(86, Session.tools(app, 0)!!.used)
+        // The other chat has its own count.
+        assertFalse(get("/health", "second-secret").body.getJSONObject("session").has("tool_calls"))
+    }
+
+    @Test
+    fun aToolCountThatIsNotAWholeNumberIsRefused() {
+        assertEquals(400, post("/agent/status", JSONObject().put("state", "idle").put("tool_calls", "many")).code)
+        assertEquals(400, post("/chat/reply", JSONObject().put("text", "Hi").put("tool_calls", -1)).code)
+        assertEquals(0, inbox.messages().length())
+    }
+
+    @Test
+    fun anAgentClearsOnlyThePicturesItSent() {
+        val store = AttachmentStore(app)
+        store.saveBytes("notes.txt", "text/plain", "mine".toByteArray())
+        val old = store.saveBytes("old.png", "image/png", ByteArray(3)).getLong("id")
+        inbox.add("agent", "Picture", image = JSONObject().put("id", old).put("name", "old.png").put("size", 3))
+        assertEquals(200, post("/chat/image", JSONObject().put("name", "chart.png").put("data_base64", TINY_PNG)).code)
+
+        assertEquals(0, post("/attachments/clear", JSONObject(), "second-secret").body.getInt("cleared"))
+        val cleared = post("/attachments/clear", JSONObject()).body
+
+        assertEquals(2, cleared.getInt("cleared"))
+        assertEquals(1, cleared.getInt("left"))
+        assertEquals(listOf("notes.txt"), store.listSaved().map { it.name })
+    }
+
+    @Test
+    fun whenTheStoreIsFullTheOldestAgentPicturesMakeRoomAndYourFilesStay() {
+        val store = AttachmentStore(app)
+        val picture = store.saveBytes("a.png", "image/png", ByteArray(3), agent = 1).getLong("id")
+        repeat(AttachmentStore.MAX_FILES - 1) { store.saveBytes("u$it.txt", "text/plain", ByteArray(1)) }
+
+        store.saveBytes("new.txt", "text/plain", ByteArray(1))
+
+        assertEquals(AttachmentStore.MAX_FILES, store.listSaved().size)
+        assertFalse(store.listSaved().any { it.id == picture })
+        assertTrue(runCatching { store.saveBytes("more.txt", "text/plain", ByteArray(1)) }.isFailure)
+        assertEquals(AttachmentStore.MAX_FILES, store.listSaved().size)
+    }
+
     companion object {
         /** A 40 by 30 pixel rose rectangle. */
         const val TINY_PNG = "iVBORw0KGgoAAAANSUhEUgAAACgAAAAeAQMAAABkE86eAAAAA1BMVEXZaoxePn9DAAAADElEQVQI12NgGHoAAAC0AAFecZC/AAAAAElFTkSuQmCC"

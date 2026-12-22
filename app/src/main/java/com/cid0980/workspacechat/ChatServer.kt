@@ -135,6 +135,13 @@ internal class ChatServer(
                 }
                 JSONObject(rawBody)
             } else JSONObject()
+            // Any request of the agent's may carry its tool call count.
+            val before = Session.tools(context, chat)
+            Session.report(context, chat, body, arrived)?.let { now ->
+                if (ChatUi.toolLevel(now.used, now.limit) == 2 && (before == null || ChatUi.toolLevel(before.used, before.limit) < 2)) {
+                    ChatService.notifyTools(context, chat, now)
+                }
+            }
             fun parameter(name: String) = session.parameters[name]?.firstOrNull()
             if (path.startsWith("/together/") && together == null) return respond(Response.Status.NOT_FOUND, JSONObject().put("error", "not found"))
             val out = when ("$method $path") {
@@ -164,6 +171,16 @@ internal class ChatServer(
                     ChatService.refreshSurfaces(context)
                     ChatService.refreshBridgeNotification(context)
                     JSONObject().put("state", state).put("message", message).put("tasks", AgentTask.toJson(tasks))
+                }
+                // The user allows an agent to clear the pictures it sent itself; files of the user stay.
+                "POST /attachments/clear" -> {
+                    val store = AttachmentStore(context)
+                    val own = inbox.agentPictures() + (together?.agentPictures(agent) ?: emptySet())
+                    noted(chat, "Cleared its own pictures", "Tried to clear its pictures", { "Pictures this agent sent" }) {
+                        val (count, bytes) = store.clearAgentPictures(own) { it == agent }
+                        JSONObject().put("cleared", count).put("freed_bytes", bytes)
+                            .put("left", store.listSaved().size).put("limit", AttachmentStore.MAX_FILES)
+                    }
                 }
                 "GET /attachments/read" -> {
                     val id = parameter("id")?.toLongOrNull() ?: 0L
@@ -264,7 +281,7 @@ internal class ChatServer(
                     // The type comes from the bytes themselves; anything that is not a picture is refused.
                     val mime = ChatUi.imageMime(data) ?: throw IllegalArgumentException("Not a JPEG, PNG, GIF or WebP picture")
                     val store = AttachmentStore(context)
-                    val saved = store.saveBytes(name, mime, data, if (shared) ChatUi.TOGETHER else chat)
+                    val saved = store.saveBytes(name, mime, data, if (shared) ChatUi.TOGETHER else chat, agent)
                     val id = saved.getLong("id")
                     val text = ChatUi.pictureText(name, body.optString("caption", ""))
                     val image = JSONObject().put("id", id).put("name", name).put("size", data.size)
@@ -309,6 +326,13 @@ internal class ChatServer(
                     }
                 }
                 else -> return respond(Response.Status.NOT_FOUND, JSONObject().put("error", "not found"))
+            }
+            // How long to keep listening and the tool count, said again with every answer about the chats.
+            if (path == "/health" || path.startsWith("/chat/") || path.startsWith("/agent/") || path.startsWith("/together/")) {
+                val lastUser = maxOf(inbox.lastUserMs(), together?.lastUserMs() ?: 0L)
+                out.put("session", Session.words(Session.tools(context, chat), ChatUi.listenUntil(lastUser), System.currentTimeMillis()) {
+                    ChatUi.clock(it, System.currentTimeMillis())
+                })
             }
             if (standIn) {
                 // An agent on the stand-in address is told when to move to the main one.

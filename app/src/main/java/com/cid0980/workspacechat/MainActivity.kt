@@ -7,7 +7,6 @@ import android.content.*
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
@@ -30,13 +29,15 @@ import android.text.style.TypefaceSpan
 import android.view.*
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.graphics.drawable.InsetDrawable
+import android.text.style.ForegroundColorSpan
 import android.widget.*
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.Executors
 
-/** Each private chat has an approved illustration; Together keeps the original shared banner. */
+/** Each chat has a picture of its own, and Together another. */
 internal fun bannerForChat(chat: Int): Int = when (chat) {
     0 -> R.drawable.character_header_chat1
     1 -> R.drawable.character_header_chat2
@@ -49,7 +50,7 @@ internal fun headerPortraitForChat(chat: Int): Int = when (chat) {
     0 -> R.drawable.character_avatar_chat1
     1 -> R.drawable.character_avatar_chat2
     2 -> R.drawable.character_avatar_chat3
-    else -> R.drawable.workspace_avatar
+    else -> R.drawable.workspace_portrait
 }
 
 /**
@@ -61,10 +62,6 @@ class MainActivity : Activity() {
     private enum class Style { AGENT, USER, CARD }
 
     private companion object {
-        const val HEADER_DP = 108
-        const val HEADER_COMPACT_DP = 62
-        const val BANNER_FOCUS_Y = .16f
-        const val BANNER_NIGHT_DIM = 96
         /** Files taken from one visit to the picker; the rest can be chosen again. */
         const val MAX_ATTACH_AT_ONCE = 10
         /** The tunnel needs a few seconds after launch; the offline card waits that long before it appears. */
@@ -105,7 +102,7 @@ class MainActivity : Activity() {
         var readBy: List<Int> = emptyList()
     }
 
-    private val dark by lazy { getSharedPreferences("settings", MODE_PRIVATE).getBoolean("dark", false) }
+    private val dark by lazy { Look.dark(this) }
     private val c by lazy { Palette(dark, strongBubbles = highContrast) }
     /** Replies are plain serif text on the page unless Settings asks for bubbles. */
     private val plainReplies by lazy { !getSharedPreferences("settings", MODE_PRIVATE).getBoolean(ChatUi.KEY_REPLY_BUBBLES, false) }
@@ -123,9 +120,19 @@ class MainActivity : Activity() {
     /** The phone's storage, for delete requests. Tests put a folder of their own here. */
     internal var storage: PhoneStorage? = null
         get() = field ?: PhoneStorage(applicationContext).also { field = it }
-    private val avatarArt by lazy { decode(R.drawable.workspace_avatar, dp(44)) }
+    private val avatarArt by lazy { decode(R.drawable.workspace_portrait, dp(44)) }
     private lateinit var header: FrameLayout
-    private lateinit var title: TextView
+    private lateinit var headerArt: ImageView
+    private lateinit var headerPill: LinearLayout
+    private lateinit var headerSpace: View
+    private lateinit var searchShortcut: View
+    private lateinit var compactStatus: TextView
+    private lateinit var compactChip: TextView
+    private lateinit var meterBox: LinearLayout
+    private lateinit var meterCount: TextView
+    private lateinit var meterBar: Meter
+    private lateinit var meterUntil: TextView
+    private var lastMeterKey = ""
     private lateinit var status: TextView
     private lateinit var statusDot: View
     private lateinit var chatSwitch: LinearLayout
@@ -182,6 +189,8 @@ class MainActivity : Activity() {
     private var quoting: Quote? = null
     private var editing: Edit? = null
     private var openList: PopupWindow? = null
+    private var chatSheet: Dialog? = null
+    private var stoppedArt: View? = null
     private var sendLook = -1
     private var jumpShown = false
     /** True while the chat glides to the newest message after "Jump to latest". */
@@ -225,10 +234,12 @@ class MainActivity : Activity() {
         if (view.visibility != wanted) view.visibility = wanted
     }
     private fun setText(view: TextView, text: String) { if (view.text.toString() != text) view.text = text }
-    private fun picture(resource: Int, radius: Int, description: String) = ImageView(this).apply {
+    /** A click with a short tick under the finger. */
+    private fun View.press(run: (View) -> Unit) = setOnClickListener { Buzz.tap(it); run(it) }
+    /** A cutout picture standing on whatever is behind it. */
+    private fun picture(resource: Int, description: String) = ImageView(this).apply {
         setImageResource(resource)
-        scaleType = ImageView.ScaleType.CENTER_CROP
-        background = bg(c.chip, radius); clipToOutline = true
+        scaleType = ImageView.ScaleType.FIT_CENTER
         contentDescription = description
     }
     /** Round portrait with a thin ring, used in the banner and beside replies. */
@@ -275,13 +286,37 @@ class MainActivity : Activity() {
             val here = presences.indices.filter { presences[it] == ChatUi.Presence.WORKING || presences[it] == ChatUi.Presence.LISTENING }.map { it + 1 }
             // A new address that does not answer yet says so instead of talking about an agent that cannot be there.
             val pending = ChatService.url != null && ChatService.addressPending && !standIn
-            setText(status, when {
+            // An agent's listening time starts again with a message in its own chat or in Together.
+            val together = if (shared) 0L else ChatService.sharedInbox(this@MainActivity, ChatUi.TOGETHER).lastUserMs()
+            val until = ChatUi.listenUntil(maxOf(inbox.lastUserMs(), together))
+            val side = ChatService.sides[chat]
+            val stopped = !shared && online && !pending && ChatUi.stoppedEarly(now, side.lastAgentSeenMs, side.agentState, until)
+            val words = when {
                 pending -> ChatService.state
                 shared -> ChatUi.togetherStatus(online, ChatService.state, here, unread)
+                stopped -> "Agent stopped at ${clock.format(Date(side.lastAgentSeenMs))}" + if (unread > 0) " · $unread unread" else ""
                 else -> ChatUi.headerStatus(online, ChatService.state, presence, now, lastSeen, unread)
-            })
-            val dotColor = if (!online) Color.rgb(214, 200, 205) else if (present && !pending) Color.rgb(127, 224, 174) else Color.rgb(240, 196, 110)
+            }
+            setText(status, words)
+            val dotColor = when {
+                !online -> c.muted
+                pending || !present -> c.away
+                presence == ChatUi.Presence.WORKING -> c.petal
+                else -> c.online
+            }
             if (dotColor != lastDotColor) { lastDotColor = dotColor; statusDot.background = oval(dotColor) }
+            val tools = if (shared) null else Session.tools(this@MainActivity, chat)
+            renderMeter(tools, until, now, stopped)
+            if (compact) {
+                val word = when {
+                    !online -> "Offline"
+                    presence == ChatUi.Presence.WORKING -> "Working"
+                    present -> "Listening"
+                    stopped -> "Stopped"
+                    else -> "No agent"
+                }
+                setText(compactStatus, if (until > now && !stopped && present) "$word · till ${clock.format(Date(until))}" else word)
+            }
             if (online) offlineSince = 0L else if (offlineSince == 0L) offlineSince = now
             val settings = getSharedPreferences("settings", MODE_PRIVATE)
             // An agent that is here through the second route already has a connection that works.
@@ -289,7 +324,14 @@ class MainActivity : Activity() {
             val changed = !shared && !(standIn && present) && ChatUi.addressChanged(
                 ChatService.url, ChatService.agentUrl(this@MainActivity, chat), settings.getString(ChatUi.chatKey("dismissed_url", chat), null),
             )
-            renderNotice(ChatUi.notice(changed, online, now - offlineSince, present || pending, unread, batteryAsk))
+            val level = tools?.let { ChatUi.toolLevel(it.used, it.limit) } ?: 0
+            val limit = level == 2 && now - tools!!.atMs < ChatUi.LIMIT_CARD_MS
+            val kind = ChatUi.notice(changed, online, now - offlineSince, present || pending, unread, batteryAsk, stopped, limit)
+            renderNotice(kind, when (kind) {
+                ChatUi.Notice.LIMIT -> "${tools!!.used} of ${tools.limit} tool calls are used. In Arena, type continue and send, so the work goes on."
+                ChatUi.Notice.STOPPED -> "It should have listened until ${clock.format(Date(until))}. In Arena, type continue and send."
+                else -> ""
+            })
             showUnseen(unseenChats())
             if (inbox.revision != lastRevision) {
                 lastRevision = inbox.revision; render(inbox)
@@ -312,11 +354,11 @@ class MainActivity : Activity() {
             .getLong(ChatUi.chatKey("reading_anchor", chat), 0L) > 0L
         if (restoreReadingPosition) stickToBottom = false
         tasksExpanded = getSharedPreferences("settings", MODE_PRIVATE).getBoolean("steps_open", false)
-        window.navigationBarColor = c.canvasEnd
+        window.navigationBarColor = Color.BLACK
         val root = col().apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(c.canvas, c.canvasEnd))
         }
-        root.addView(buildHeader(), LinearLayout.LayoutParams(-1, dp(HEADER_DP)))
+        root.addView(buildHeader(), LinearLayout.LayoutParams(-1, -2))
         root.addView(buildSearchBar(), LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(8), dp(12), 0) })
 
         val chatArea = ChatSwipe(this, dp(28).toFloat(),
@@ -333,7 +375,7 @@ class MainActivity : Activity() {
         jump = label("Jump to latest", 13f, c.accent, true).apply {
             background = bg(c.surface, 18, true); elevation = dp(3).toFloat()
             setPadding(dp(16), dp(8), dp(16), dp(8)); visibility = View.GONE
-            setOnClickListener { unseenReplies = 0; glideToEnd() }
+            press { unseenReplies = 0; glideToEnd() }
         }
         chatArea.addView(jump, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(10) })
         unreadNav = row().apply {
@@ -425,12 +467,12 @@ class MainActivity : Activity() {
      */
     @Suppress("ClickableViewAccessibility")
     private fun buildChatSwitch(): View {
-        val dusk = Color.rgb(56, 26, 36)
         chatSwitch = row().apply {
-            background = bg(Color.argb(238, 255, 255, 255), 18); gravity = Gravity.CENTER
-            minimumHeight = dp(36); setPadding(dp(14), 0, dp(6), 0)
+            background = RippleDrawable(ColorStateList.valueOf(tint(c.accent, 44)), null, bg(Color.WHITE, 14))
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(40); setPadding(dp(8), 0, 0, 0)
             contentDescription = ChatUi.chatSwitchWords(chat, emptyList())
-            setOnClickListener { showChatList(it) }
+            press { showChatSheet() }
             setOnLongClickListener { openWheel(it) }
             setOnTouchListener { view, event ->
                 touchX = event.rawX; touchY = event.rawY; touched = true
@@ -445,12 +487,14 @@ class MainActivity : Activity() {
                 false
             }
         }
-        chatSwitch.addView(label(ChatUi.chatName(chat), 13f, dusk, true).apply { includeFontPadding = false })
+        chatSwitch.addView(label(ChatUi.chatName(chat), 20f, c.ink, true).apply {
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); includeFontPadding = false; maxLines = 1
+        })
         // A dot says that a chat that is not on screen has replies that were not seen yet.
-        switchDot = View(this).apply { background = oval(Color.rgb(226, 80, 122)); visibility = View.GONE }
+        switchDot = View(this).apply { background = oval(c.petal); visibility = View.GONE }
         chatSwitch.addView(switchDot, LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginStart = dp(6) })
         chatSwitch.addView(ImageView(this).apply {
-            setImageDrawable(IconDrawable(IconDrawable.Kind.DOWN, dusk, dp(2).toFloat()))
+            setImageDrawable(IconDrawable(IconDrawable.Kind.DOWN, c.muted, dp(2).toFloat()))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginStart = dp(2) })
         return chatSwitch
@@ -466,18 +510,105 @@ class MainActivity : Activity() {
         chatSwitch.contentDescription = ChatUi.chatSwitchWords(chat, unseen)
     }
 
-    /** The list a tap on the drop-down opens: every chat, the open one marked. */
-    private fun showChatList(anchor: View) {
-        val unseen = unseenChats()
-        showList(anchor, true, (0..ChatUi.TOGETHER).map { index ->
-            Choice(if (index == chat) IconDrawable.Kind.CHECK else IconDrawable.Kind.NEXT, ChatUi.chatListLine(index, index == chat, index in unseen)) { switchChat(index) }
+    /**
+     * The sheet a tap on the drop-down opens: every chat with its picture, how its agent is, what was said
+     * last and how many tool calls that agent has used.
+     */
+    private fun showChatSheet() {
+        if (chatSheet?.isShowing == true) return
+        openList?.dismiss()
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
+        val sheet = Dialog(this)
+        sheet.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val card = col().apply {
+            val round = dp(26).toFloat()
+            background = GradientDrawable().apply {
+                setColor(c.surface); cornerRadii = floatArrayOf(round, round, round, round, 0f, 0f, 0f, 0f)
+            }
+            setPadding(dp(16), dp(10), dp(16), dp(14))
+        }
+        card.addView(View(this).apply { background = bg(c.line, 2) },
+            LinearLayout.LayoutParams(dp(40), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        card.addView(label("Your chats", 19f, c.ink, true).apply {
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); setPadding(dp(2), dp(12), 0, dp(4))
         })
+        val unseen = unseenChats()
+        val now = System.currentTimeMillis()
+        for (index in 0..ChatUi.TOGETHER) {
+            card.addView(chatRow(index, index in unseen, now) { sheet.dismiss(); switchChat(index) })
+            if (index < ChatUi.TOGETHER) card.addView(View(this).apply { setBackgroundColor(c.line) }, LinearLayout.LayoutParams(-1, dp(1)))
+        }
+        card.addView(label("The small number is that agent's tool calls.", 12f, c.muted).apply { gravity = Gravity.CENTER_HORIZONTAL },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        sheet.setContentView(ScrollView(this).apply { addView(card) })
+        sheet.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.BOTTOM)
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setWindowAnimations(android.R.style.Animation_InputMethod)
+            navigationBarColor = Color.BLACK
+        }
+        sheet.setOnDismissListener { if (chatSheet === sheet) chatSheet = null }
+        chatSheet = sheet
+        sheet.show()
+    }
+
+    private fun chatRow(index: Int, unseen: Boolean, now: Long, pick: () -> Unit): View {
+        val together = index == ChatUi.TOGETHER
+        val sides = if (together) ChatService.sides.take(ChatUi.CHATS) else listOf(ChatService.sides[index])
+        val presence = sides.map { ChatUi.presence(now, it.lastAgentSeenMs, it.agentState) }.maxByOrNull { it.ordinal }!!
+        val messages = ChatService.sharedInbox(this, index).messages()
+        val last = if (messages.length() > 0) messages.getJSONObject(messages.length() - 1) else null
+        val preview = ChatUi.chatPreview(
+            last?.optString("from"), last?.optInt("agent") ?: 0, last?.optString("text"), last?.has("image") == true,
+            together, sides.any { it.lastAgentSeenMs > 0L },
+        )
+        val count = if (index == chat) 0 else ChatService.sides[index].unseenCount
+        val tools = if (together) null else Session.tools(this, index)
+
+        val line = row().apply {
+            tag = "chat-row"; minimumHeight = dp(68); setPadding(dp(2), dp(9), dp(2), dp(9))
+            background = RippleDrawable(ColorStateList.valueOf(tint(c.accent, 40)), null, bg(Color.WHITE, 14))
+            isClickable = true; isFocusable = true
+            press { pick() }
+        }
+        val face = FrameLayout(this)
+        face.addView(portrait(c.line, 1, null, decode(headerPortraitForChat(index), dp(48))), FrameLayout.LayoutParams(dp(48), dp(48)))
+        val state = when (presence) {
+            ChatUi.Presence.WORKING -> c.petal
+            ChatUi.Presence.LISTENING -> c.online
+            ChatUi.Presence.AWAY -> c.away
+            ChatUi.Presence.NEVER -> c.line
+        }
+        face.addView(View(this).apply { background = oval(state, c.surface) }, FrameLayout.LayoutParams(dp(13), dp(13), Gravity.END or Gravity.BOTTOM))
+        line.addView(face, LinearLayout.LayoutParams(dp(50), dp(50)))
+        val words = col()
+        words.addView(label(ChatUi.chatName(index), 15.5f, c.ink, true))
+        words.addView(label(preview, 13f, c.muted).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        line.addView(words, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(13); marginEnd = dp(10) })
+        val end = col().apply { gravity = Gravity.END }
+        if (last != null) end.addView(label(ChatUi.clock(last.optLong("time_ms"), now), 11.5f, c.muted), LinearLayout.LayoutParams(-2, -2))
+        if (count > 0) end.addView(label(if (count > 99) "99+" else "$count", 11f, c.onAccent, true).apply {
+            background = bg(c.accent, 10); gravity = Gravity.CENTER; minWidth = dp(20); setPadding(dp(6), dp(1), dp(6), dp(1))
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(3) })
+        if (tools != null) {
+            val level = ChatUi.toolLevel(tools.used, tools.limit)
+            end.addView(label("${tools.used}", 11.5f, if (level == 2) c.alarm else c.ink, true).apply {
+                background = bg(c.surface, 10).apply { setStroke(dp(1), when (level) { 2 -> c.alarm; 1 -> c.warn; else -> c.line }) }
+                gravity = Gravity.CENTER; minWidth = dp(34); setPadding(dp(8), dp(1), dp(8), dp(2))
+            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+        }
+        line.addView(end)
+        line.contentDescription = ChatUi.chatListLine(index, index == chat, unseen) + ". " + preview +
+            (if (tools != null) ". ${tools.used} tool calls" else "")
+        return line
     }
 
     /** Holding the drop-down puts the chats in a circle around the finger. */
     private fun openWheel(anchor: View): Boolean {
         if (wheel != null) return true
         openList?.dismiss()
+        chatSheet?.dismiss()
         val area = findViewById<View>(android.R.id.content)
         area.getLocationOnScreen(wheelOrigin)
         if (!touched) {
@@ -501,87 +632,117 @@ class MainActivity : Activity() {
         (shown.parent as? ViewGroup)?.removeView(shown)
     }
 
+    /**
+     * The top of the screen: which chat, what its agent is doing, how much of its Arena session is used and
+     * until when it will listen. The picture stands on the sky beside them and covers none of it.
+     */
     private fun buildHeader(): View {
         header = FrameLayout(this).apply {
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    // The shape starts above the view, so only the bottom corners end up rounded.
-                    val radius = dp(24)
-                    outline.setRoundRect(0, -radius, view.width, view.height, radius.toFloat())
-                }
-            }
-            clipToOutline = true
-            setBackgroundColor(c.header)
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(c.sky, c.skyMid, c.canvas))
         }
-        val art = decode(bannerForChat(chat), resources.displayMetrics.widthPixels)
-        header.addView(FocusCropImage(this, .5f, BANNER_FOCUS_Y).apply {
-            setImageBitmap(art)
+        window.statusBarColor = c.sky
+        window.decorView.systemUiVisibility = if (dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+
+        headerArt = ImageView(this).apply {
+            setImageBitmap(decode(bannerForChat(chat), dp(160)))
+            scaleType = ImageView.ScaleType.FIT_END
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, FrameLayout.LayoutParams(-1, -1))
-        // The picture stays bright at the top and darkens toward the title. Night mode dims all of it.
-        header.addView(View(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(tint(c.header, if (dark) BANNER_NIGHT_DIM else 0), tint(c.header, if (dark) 150 else 70), tint(c.header, 205)),
-            )
-        }, FrameLayout.LayoutParams(-1, -1))
-        // The system bar takes the colour of the sky at the top of the picture, and a short fade hides the seam.
-        val sky = bannerSky(art)
-        window.statusBarColor = sky
-        val lightSky = Color.luminance(sky) > .5f
-        window.decorView.systemUiVisibility = (if (lightSky) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else 0) or
-            (if (dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
-        header.addView(View(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(sky, tint(sky, 0)))
-        }, FrameLayout.LayoutParams(-1, dp(14)))
-
-        // A dark shade under the title and the menu, so white stays readable on any banner picture.
-        header.addView(View(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.TRANSPARENT, Color.argb(72, 0, 0, 0), Color.argb(132, 0, 0, 0)))
-        }, FrameLayout.LayoutParams(-1, dp(76), Gravity.BOTTOM))
-
-        val bar = row().apply { gravity = Gravity.BOTTOM; setPadding(dp(14), 0, dp(2), dp(9)) }
-        bar.addView(portrait(Color.WHITE, 2, "Workspace assistant avatar", decode(headerPortraitForChat(chat), dp(44))), LinearLayout.LayoutParams(dp(44), dp(44)))
-        val titles = col().apply { setPadding(dp(11), 0, 0, 0) }
-        title = label("Blossom Bridge", 18f, Color.WHITE, true).apply {
-            includeFontPadding = false
-            setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.argb(140, 0, 0, 0))
         }
-        titles.addView(title)
-        val pill = row().apply {
-            background = bg(Color.argb(if (dark) 46 else 62, 255, 255, 255), 11); setPadding(dp(8), dp(3), dp(10), dp(3))
+        header.addView(headerArt, FrameLayout.LayoutParams(dp(150), dp(164), Gravity.END or Gravity.BOTTOM))
+
+        val column = col().apply { setPadding(dp(12), dp(6), dp(6), dp(6)) }
+        val top = row()
+        top.addView(portrait(c.surface, 2, "Workspace assistant avatar", decode(headerPortraitForChat(chat), dp(40))),
+            LinearLayout.LayoutParams(dp(40), dp(40)))
+        val names = col()
+        names.addView(buildChatSwitch(), LinearLayout.LayoutParams(-2, -2))
+        compactStatus = label("", 11.5f, c.muted).apply {
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(8), 0, 0, 0); visibility = View.GONE
         }
-        statusDot = View(this).apply { background = oval(Color.rgb(214, 200, 205)) }
-        pill.addView(statusDot, LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(6) })
-        status = label("Starting…", 11.5f, Color.WHITE).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-        pill.addView(status)
-        titles.addView(pill, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
-        bar.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
-        bar.addView(icon(IconDrawable.Kind.MENU, Color.WHITE, "Menu").apply { setOnClickListener { showMenu(it) } },
+        names.addView(compactStatus)
+        top.addView(names, LinearLayout.LayoutParams(-2, -2))
+        headerSpace = View(this).apply { visibility = View.GONE }
+        top.addView(headerSpace, LinearLayout.LayoutParams(0, 1, 1f))
+        compactChip = label("", 12.5f, c.ink, true).apply { setPadding(dp(10), dp(4), dp(10), dp(4)); visibility = View.GONE }
+        top.addView(compactChip, LinearLayout.LayoutParams(-2, -2))
+        fun round(kind: IconDrawable.Kind, description: String) = icon(kind, c.ink, description).apply {
+            background = InsetDrawable(oval(c.surface), dp(6))
+        }
+        searchShortcut = round(IconDrawable.Kind.SEARCH, "Search this chat").apply { press { openSearch() } }
+        top.addView(searchShortcut, LinearLayout.LayoutParams(dp(48), dp(48)))
+        top.addView(round(IconDrawable.Kind.MENU, "Menu").apply { press { showMenu(it) } },
             LinearLayout.LayoutParams(dp(48), dp(48)))
-        header.addView(bar, FrameLayout.LayoutParams(-1, -1))
-        header.addView(buildChatSwitch(), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = dp(10); marginEnd = dp(12) })
+        column.addView(top, LinearLayout.LayoutParams(-1, -2))
+
+        headerPill = row().apply { background = bg(c.surface, 14, true); setPadding(dp(10), dp(4), dp(12), dp(4)) }
+        statusDot = View(this).apply { background = oval(c.muted) }
+        headerPill.addView(statusDot, LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(7) })
+        status = label("Starting…", 12f, c.ink, true).apply {
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END; maxWidth = resources.displayMetrics.widthPixels - dp(175)
+        }
+        headerPill.addView(status)
+        column.addView(headerPill, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
+
+        // Tool calls of the agent's Arena session, and until when it listens.
+        meterBox = col().apply { setPadding(dp(12), dp(7), dp(12), dp(9)) }
+        meterCount = label("", 11.5f, c.muted).apply { includeFontPadding = false }
+        meterBar = Meter(this, c.line)
+        meterUntil = label("", 11.5f, c.muted).apply { includeFontPadding = false; visibility = View.GONE }
+        meterBox.addView(meterCount)
+        meterBox.addView(meterBar, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(6) })
+        meterBox.addView(meterUntil, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
+        column.addView(meterBox, LinearLayout.LayoutParams(dp(196), -2).apply { topMargin = dp(8) })
+        header.addView(column, FrameLayout.LayoutParams(-1, -2))
+        lastMeterKey = ""
+        renderMeter(if (shared) null else Session.tools(this, chat), 0L, System.currentTimeMillis(), false)
+        shapeHeader()
         return header
     }
 
-    /** Average colour of the strip of banner that touches the system bar, dimmed the same way at night. */
-    private fun bannerSky(art: Bitmap): Int {
-        val y = (art.height * .05f).toInt().coerceIn(0, art.height - 1)
-        var red = 0; var green = 0; var blue = 0
-        val samples = 24
-        for (i in 0 until samples) {
-            val pixel = art.getPixel((art.width - 1) * i / (samples - 1), y)
-            red += Color.red(pixel); green += Color.green(pixel); blue += Color.blue(pixel)
+    /** While the keyboard is open the top is one row; the count stays in it. */
+    private fun shapeHeader() {
+        show(headerArt, !compact)
+        show(headerPill, !compact)
+        show(meterBox, !compact && !shared)
+        show(searchShortcut, !compact)
+        show(headerSpace, compact)
+        show(compactStatus, compact)
+        show(compactChip, compact && !shared && compactChip.text.isNotEmpty())
+        stoppedArt?.let { show(it, !compact) }
+    }
+
+    private fun meterShape(level: Int, radius: Int) = bg(c.surface, radius, true).apply {
+        if (level > 0) setStroke(dp(2), if (level == 2) c.alarm else c.warn)
+    }
+
+    private fun renderMeter(tools: Session.Tools?, listenUntil: Long, now: Long, stopped: Boolean) {
+        val until = if (listenUntil <= now) "" else (if (stopped) "Was to listen until " else "Listens until ") + clock.format(Date(listenUntil))
+        val key = "${tools?.used}/${tools?.limit}|$until"
+        if (key == lastMeterKey) return
+        lastMeterKey = key
+        val level = tools?.let { ChatUi.toolLevel(it.used, it.limit) } ?: 0
+        meterCount.text = if (tools == null) "Tool calls: not reported yet" else SpannableStringBuilder("${tools.used}").apply {
+            setSpan(RelativeSizeSpan(1.55f), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(c.ink), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            append(" / ${tools.limit} tool calls")
         }
-        val dim = if (dark) BANNER_NIGHT_DIM / 255f else 0f
-        fun mix(sum: Int, shade: Int) = (sum / samples * (1 - dim) + shade * dim).toInt()
-        return Color.rgb(mix(red, Color.red(c.header)), mix(green, Color.green(c.header)), mix(blue, Color.blue(c.header)))
+        meterBar.set(tools?.let { it.used.toFloat() / it.limit } ?: 0f, when (level) { 2 -> c.alarm; 1 -> c.warn; else -> c.petal })
+        meterBox.background = meterShape(level, 14)
+        meterUntil.text = until
+        show(meterUntil, until.isNotEmpty())
+        meterBox.contentDescription =
+            listOfNotNull(tools?.let { "${it.used} of ${it.limit} tool calls used" } ?: "Tool calls not reported yet", until.ifEmpty { null }).joinToString(". ")
+        compactChip.text = tools?.let { "${it.used}/${it.limit}" } ?: ""
+        compactChip.background = meterShape(level, 14)
+        compactChip.contentDescription = meterBox.contentDescription
+        show(compactChip, compact && !shared && tools != null)
     }
 
     private fun buildTypingRow(): LinearLayout {
         val line = row().apply { gravity = Gravity.BOTTOM; visibility = View.GONE; setPadding(0, 0, 0, dp(12)) }
         // She is at her desk while the answer is written.
-        line.addView(picture(R.drawable.character_working_small, 20, "Assistant working").apply {
+        line.addView(picture(R.drawable.character_working_small, "Assistant working").apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(8) })
         val bubble = row().apply { background = bubbleShape(Style.AGENT, true); setPadding(dp(14), dp(10), dp(14), dp(10)) }
@@ -626,7 +787,7 @@ class MainActivity : Activity() {
         val line = row().apply { gravity = Gravity.BOTTOM }
         line.addView(icon(IconDrawable.Kind.PLUS, c.accent, "Attach a file or mark urgent").apply {
             background = oval(c.accentSoft)
-            setOnClickListener { showAddMenu(it) }
+            press { showAddMenu(it) }
         }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { bottomMargin = dp(1) })
         input = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
@@ -669,7 +830,7 @@ class MainActivity : Activity() {
         line.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
         sendButton = icon(IconDrawable.Kind.SEND, c.muted, "Send message").apply {
             background = oval(c.chip)
-            setOnClickListener { send() }
+            press { send() }
         }
         line.addView(sendButton, LinearLayout.LayoutParams(dp(48), dp(48)).apply { bottomMargin = dp(1) })
         compose.addView(line, LinearLayout.LayoutParams(-1, -2))
@@ -705,10 +866,10 @@ class MainActivity : Activity() {
     }
 
     private fun promptButton(words: String, primary: Boolean = false, action: () -> Unit): TextView =
-        label(words, 14f, if (primary) Color.WHITE else c.accent, true).apply {
+        label(words, 14f, if (primary) c.onAccent else c.accent, true).apply {
             gravity = Gravity.CENTER; minHeight = dp(48); setPadding(dp(14), 0, dp(14), 0)
             background = bg(if (primary) c.send else c.accentSoft, 14)
-            setOnClickListener { action() }
+            press { action() }
         }
 
     /** Prompts are local and shared across chats. Choosing one never sends it. */
@@ -816,9 +977,9 @@ class MainActivity : Activity() {
     internal fun setCompact(on: Boolean) {
         if (on == compact || isDestroyed) return
         compact = on
-        header.layoutParams = header.layoutParams.apply { height = dp(if (on) HEADER_COMPACT_DP else HEADER_DP) }
-        // The short banner has room for the title and the menu only.
-        show(chatSwitch, !on)
+        shapeHeader()
+        // The one-line status is filled now, not at the next round.
+        if (ChatService.chatVisible) { handler.removeCallbacks(tick); handler.post(tick) }
         // Force the task bar to redraw without its step list (or with it again).
         val key = lastTaskKey
         lastTaskKey = ""
@@ -832,9 +993,9 @@ class MainActivity : Activity() {
         if (look != sendLook) {
             // Quiet while the box is empty; filled rose as soon as there is something to send or to save.
             sendLook = look
-            sendButton.background = oval(if (ready) c.send else c.chip)
+            sendButton.background = FlowerDrawable(if (ready) c.petal else c.chip)
             sendButton.setImageDrawable(IconDrawable(
-                if (edit != null) IconDrawable.Kind.CHECK else IconDrawable.Kind.SEND, if (ready) Color.WHITE else c.muted, dp(2).toFloat(),
+                if (edit != null) IconDrawable.Kind.CHECK else IconDrawable.Kind.SEND, if (ready) c.onAccent else c.accent, dp(2).toFloat(),
             ))
             sendButton.contentDescription = if (edit != null) "Save the edit" else "Send message"
         }
@@ -1003,12 +1164,12 @@ class MainActivity : Activity() {
         fun button(text: String, color: Int, fillColor: Int?, tap: () -> Unit) = label(text, 14f, color, true).apply {
             gravity = Gravity.CENTER; minHeight = dp(40); minWidth = dp(76); setPadding(dp(18), 0, dp(18), 0)
             background = RippleDrawable(ColorStateList.valueOf(tint(c.accent, 56)), fillColor?.let { bg(it, 20) }, bg(Color.WHITE, 20))
-            setOnClickListener { tap() }
+            press { tap() }
         }
         val buttons = row().apply { gravity = Gravity.END; setPadding(dp(14), dp(10), dp(14), 0) }
         buttons.addView(button("Close", c.muted, null) { dialog.dismiss() })
         // With words marked the button copies those; with nothing marked it copies the whole message.
-        buttons.addView(button("Copy", Color.WHITE, c.send) {
+        buttons.addView(button("Copy", c.onAccent, c.send) {
             val from = minOf(body.selectionStart, body.selectionEnd)
             val to = maxOf(body.selectionStart, body.selectionEnd)
             if (from in 0 until to) copy(body.text.substring(from, to), "Selected text copied") else copy(text, "Message copied")
@@ -1037,16 +1198,18 @@ class MainActivity : Activity() {
     /** The message being answered, shown at the top of the answer. Tapping it goes to the original. */
     private fun quoteBlock(quote: JSONObject, onRose: Boolean): View {
         val box = row().apply {
-            background = bg(if (onRose) Color.argb(48, 255, 255, 255) else c.quote, 10)
+            background = bg(if (onRose) tint(c.accent, 34) else c.quote, 10)
             setPadding(dp(8), dp(5), dp(10), dp(6))
         }
-        box.addView(View(this).apply { background = bg(if (onRose) Color.WHITE else c.accent, 2) },
+        // Inside your own darkest bubbles the accent would be hard to read, so it is white there.
+        val mark = if (onRose && highContrast) Color.WHITE else c.accent
+        box.addView(View(this).apply { background = bg(mark, 2) },
             LinearLayout.LayoutParams(dp(4), -1).apply { marginEnd = dp(8) })
         val words = col()
         val fromAgent = quote.optString("from") == "agent"
         val number = quote.optInt("agent")
-        words.addView(label(if (!fromAgent) "You" else if (number > 0) ChatUi.agentLabel(number) else "Your agent", 12f, if (onRose) Color.WHITE else c.accent, true))
-        words.addView(label(quote.optString("text"), 13f, if (onRose) Color.argb(228, 255, 255, 255) else c.muted).apply {
+        words.addView(label(if (!fromAgent) "You" else if (number > 0) ChatUi.agentLabel(number) else "Your agent", 12f, mark, true))
+        words.addView(label(quote.optString("text"), 13f, if (onRose) tint(c.onBubble, 205) else c.muted).apply {
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         })
         box.addView(words)
@@ -1119,22 +1282,22 @@ class MainActivity : Activity() {
     }
 
     private fun buildWelcome(): View {
-        val card = col().apply { background = bg(c.surface, 22, true); clipToOutline = true }
-        card.addView(ImageView(this).apply {
+        val page = col()
+        page.addView(ImageView(this).apply {
             setImageResource(R.drawable.character_welcome)
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "Your assistant greeting you among cherry blossoms"
-        }, LinearLayout.LayoutParams(-1, dp(if (shared) 220 else 300)))
-        val copy = col().apply { setPadding(dp(18), dp(12), dp(18), dp(18)) }
-        copy.addView(label(ChatUi.welcomeTitle(chat), 19f).apply { typeface = Typeface.SERIF })
+        }, LinearLayout.LayoutParams(-1, dp(if (shared) 200 else 270)))
+        val copy = col().apply { setPadding(dp(14), dp(8), dp(14), dp(14)) }
+        copy.addView(label(ChatUi.welcomeTitle(chat), 20f).apply { typeface = Typeface.SERIF; gravity = Gravity.CENTER })
         val words = when {
             shared -> ChatUi.TOGETHER_WELCOME
             chat == 0 -> "Send a message while your agent works. Your chat stays here; when Arena finishes a turn, say ‘resume’ there to continue."
             else -> ChatUi.chatWelcome(chat)
         }
-        copy.addView(label(words, 14f, c.muted).apply { setPadding(0, dp(7), 0, 0); setLineSpacing(0f, 1.15f) })
+        copy.addView(label(words, 14f, c.muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(7), 0, 0); setLineSpacing(0f, 1.15f) })
         fun button(text: String, of: Int) = label(text, 14f, c.onAccent, true).apply {
-            background = bg(c.accent, 18); gravity = Gravity.CENTER; minHeight = dp(44)
+            background = bg(c.accent, 22); gravity = Gravity.CENTER; minHeight = dp(44)
             setOnClickListener { copyPrompt(of) }
         }
         if (shared) {
@@ -1146,8 +1309,8 @@ class MainActivity : Activity() {
         } else if (chat != 0) {
             copy.addView(button("Copy ${ChatUi.chatName(chat)} prompt", chat), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
         }
-        card.addView(copy)
-        return card
+        page.addView(copy)
+        return page
     }
 
     private fun attachmentCard(attachment: ChatUi.Attachment): View {
@@ -1207,7 +1370,7 @@ class MainActivity : Activity() {
         head.addView(label("Copy", 12.5f, c.codeInk, true).apply {
             gravity = Gravity.CENTER; setPadding(dp(12), 0, dp(12), 0); minHeight = dp(34)
             contentDescription = "Copy this code"
-            setOnClickListener { copy(block.code, "Code copied") }
+            press { copy(block.code, "Code copied") }
         })
         box.addView(head, LinearLayout.LayoutParams(-1, -2))
         val code = label(block.code, 12.5f * textScale, c.codeInk).apply {
@@ -1291,7 +1454,7 @@ class MainActivity : Activity() {
                 background = bg(c.surface, 20).apply { setStroke(dp(1), tint(c.accent, 150)) }
                 gravity = Gravity.CENTER; minHeight = dp(40); setPadding(dp(16), dp(8), dp(16), dp(8))
                 contentDescription = "Answer: $choice"
-                setOnClickListener { post(choice, id) }
+                press { post(choice, id) }
             })
         }
     }
@@ -1303,7 +1466,7 @@ class MainActivity : Activity() {
             bar.removeAllViews()
             val request = runCatching { storage!!.deleteRequest(requestId) }.getOrNull()
             val state = request?.optString("state")
-            if (state == "waiting") bar.addView(label("Review and delete", 14f, Color.WHITE, true).apply {
+            if (state == "waiting") bar.addView(label("Review and delete", 14f, c.onAccent, true).apply {
                 background = bg(c.send, 20); gravity = Gravity.CENTER; minHeight = dp(40); setPadding(dp(18), dp(8), dp(18), dp(8))
                 contentDescription = "Review the delete request"
                 setOnClickListener { reviewDelete(requestId) { fill() } }
@@ -1352,7 +1515,7 @@ class MainActivity : Activity() {
         fun button(text: String, color: Int, fillColor: Int?, delete: Boolean) = label(text, 14f, color, true).apply {
             gravity = Gravity.CENTER; minHeight = dp(40); minWidth = dp(76); setPadding(dp(18), 0, dp(18), 0)
             background = RippleDrawable(ColorStateList.valueOf(tint(c.accent, 56)), fillColor?.let { bg(it, 20) }, bg(Color.WHITE, 20))
-            setOnClickListener { dialog.dismiss(); answerDelete(requestId, delete, done) }
+            press { dialog.dismiss(); answerDelete(requestId, delete, done) }
         }
         val buttons = row().apply { gravity = Gravity.END; setPadding(dp(14), dp(10), dp(14), 0) }
         buttons.addView(button("Keep all", c.muted, null, false))
@@ -1620,13 +1783,23 @@ class MainActivity : Activity() {
     }
 
     /** The card above the typing box: the bridge got a new address, the bridge is offline, or nobody is listening. */
-    private fun renderNotice(kind: ChatUi.Notice) {
+    private fun continueButton() = label("Copy “continue”", 14f, c.onAccent, true).apply {
+        background = bg(c.accent, 22); gravity = Gravity.CENTER; minHeight = dp(44)
+        press { copy("continue", "Copied. In Arena, paste it and send.") }
+    }
+
+    private fun renderNotice(kind: ChatUi.Notice, session: String = "") {
         val standIn = ChatService.secondUrl != null && (ChatService.url == null || ChatService.addressPending)
-        val detail = if (kind == ChatUi.Notice.OFFLINE) ChatUi.offlineHelp(ChatService.state)
-            else ChatUi.addressCardDetail(ChatService.addressPending, standIn)
+        val detail = when (kind) {
+            ChatUi.Notice.OFFLINE -> ChatUi.offlineHelp(ChatService.state)
+            ChatUi.Notice.LIMIT, ChatUi.Notice.STOPPED -> session
+            else -> ChatUi.addressCardDetail(ChatService.addressPending, standIn)
+        }
         if (kind == lastNotice && detail == lastNoticeDetail) return
         lastNotice = kind; lastNoticeDetail = detail
         notice.removeAllViews()
+        stoppedArt = null
+        notice.background = if (kind == ChatUi.Notice.STOPPED) null else bg(c.surface, 16, true)
         show(notice, kind != ChatUi.Notice.NONE)
         val head = row().apply { setPadding(dp(8), dp(8), dp(4), dp(8)) }
         fun words(title: String, detail: String) = col().apply {
@@ -1636,7 +1809,7 @@ class MainActivity : Activity() {
         }
         when (kind) {
             ChatUi.Notice.ADDRESS -> {
-                head.addView(picture(R.drawable.character_waiting, 14, "Assistant waiting"), LinearLayout.LayoutParams(dp(44), dp(44)))
+                head.addView(picture(R.drawable.character_waiting, "Assistant waiting"), LinearLayout.LayoutParams(dp(44), dp(44)))
                 head.addView(words("The bridge has a new address", detail),
                     LinearLayout.LayoutParams(0, -2, 1f))
                 head.addView(icon(IconDrawable.Kind.CLOSE, c.muted, "Hide this card").apply {
@@ -1648,27 +1821,49 @@ class MainActivity : Activity() {
                 notice.addView(head)
                 notice.addView(label("Copy new connection", 14f, c.onAccent, true).apply {
                     background = bg(c.accent, 18); gravity = Gravity.CENTER; minHeight = dp(40)
-                    setOnClickListener { copyConnection() }
+                    press { copyConnection() }
                 }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), 0, dp(10), dp(10)) })
             }
             ChatUi.Notice.OFFLINE -> {
-                head.addView(picture(R.drawable.character_connection_help, 14, "Assistant offering connection help"), LinearLayout.LayoutParams(dp(44), dp(44)))
+                head.addView(picture(R.drawable.character_connection_help, "Assistant offering connection help"), LinearLayout.LayoutParams(dp(44), dp(44)))
                 head.addView(words("The bridge is offline", detail),
                     LinearLayout.LayoutParams(0, -2, 1f))
                 notice.addView(head)
             }
+            ChatUi.Notice.LIMIT -> {
+                head.addView(picture(R.drawable.character_waiting, "Assistant waiting"), LinearLayout.LayoutParams(dp(60), dp(60)))
+                head.addView(words("Your agent is near its tool limit", detail), LinearLayout.LayoutParams(0, -2, 1f))
+                notice.addView(head)
+                notice.addView(continueButton(), LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), 0, dp(10), dp(10)) })
+            }
+            ChatUi.Notice.STOPPED -> {
+                // She fell asleep, in the open on the page; the picture gives way while the keyboard is up.
+                val art = picture(R.drawable.character_asleep, "Assistant asleep")
+                stoppedArt = art
+                show(art, !compact)
+                notice.addView(art, LinearLayout.LayoutParams(-1, dp(196)))
+                notice.addView(label("Your agent stopped early", 16f, c.ink, true).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(4), 0, 0)
+                }, LinearLayout.LayoutParams(-1, -2))
+                notice.addView(label(detail, 13f, c.muted).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(20), dp(3), dp(20), 0); setLineSpacing(0f, 1.1f)
+                }, LinearLayout.LayoutParams(-1, -2))
+                notice.addView(continueButton().apply { setPadding(dp(34), 0, dp(34), 0) }, LinearLayout.LayoutParams(-2, -2).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10); bottomMargin = dp(8)
+                })
+            }
             ChatUi.Notice.AWAY -> {
-                head.addView(picture(R.drawable.character_waiting, 14, "Assistant is away"), LinearLayout.LayoutParams(dp(44), dp(44)))
+                head.addView(picture(R.drawable.character_waiting, "Assistant is away"), LinearLayout.LayoutParams(dp(44), dp(44)))
                 head.addView(words("No recent agent contact", "Your messages are saved; check Arena if a reply is delayed."),
                     LinearLayout.LayoutParams(0, -2, 1f))
                 notice.addView(head)
             }
             ChatUi.Notice.BATTERY -> {
-                head.addView(picture(R.drawable.character_offline, 14, "Assistant asleep"), LinearLayout.LayoutParams(dp(44), dp(44)))
+                head.addView(picture(R.drawable.character_offline, "Assistant asleep"), LinearLayout.LayoutParams(dp(44), dp(44)))
                 head.addView(words(Battery.CARD_TITLE, Battery.CARD_DETAIL), LinearLayout.LayoutParams(0, -2, 1f))
                 // Closed once, it stays closed. Settings, Keep running still has the row.
                 head.addView(icon(IconDrawable.Kind.CLOSE, c.muted, "Hide this card").apply {
-                    setOnClickListener {
+                    press {
                         getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean(Battery.KEY_CARD_HIDDEN, true).apply()
                         batteryAsk = false
                         renderNotice(ChatUi.Notice.NONE)
@@ -1678,7 +1873,7 @@ class MainActivity : Activity() {
                 notice.addView(label(Battery.CARD_BUTTON, 14f, c.onAccent, true).apply {
                     background = bg(c.accent, 18); gravity = Gravity.CENTER; minHeight = dp(40)
                     // Android asks on its own screen. Where it has none, Settings says what to do.
-                    setOnClickListener {
+                    press {
                         if (!Battery.ask(this@MainActivity)) startActivity(Intent(this@MainActivity, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.RUNNING))
                     }
                 }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), 0, dp(10), dp(10)) })
@@ -1876,7 +2071,8 @@ class MainActivity : Activity() {
         val card = col().apply {
             background = bg(c.surface, 18, true); setPadding(dp(6), dp(6), dp(6), dp(6))
             minimumWidth = dp(208); elevation = dp(8).toFloat()
-            outlineAmbientShadowColor = c.header; outlineSpotShadowColor = c.header
+            outlineAmbientShadowColor = if (dark) Color.BLACK else c.accent
+            outlineSpotShadowColor = if (dark) Color.BLACK else c.accent
         }
         // Room around the card, so its shadow is not cut off at the edge of the pop-up.
         val room = dp(12)
@@ -1893,7 +2089,7 @@ class MainActivity : Activity() {
                 minimumHeight = dp(48); setPadding(dp(8), dp(6), dp(16), dp(6))
                 background = RippleDrawable(ColorStateList.valueOf(tint(c.accent, 46)), null, bg(Color.WHITE, 13))
                 isClickable = true; isFocusable = true
-                setOnClickListener { list.dismiss(); choice.run() }
+                press { list.dismiss(); choice.run() }
             }
             line.addView(ImageView(this).apply {
                 setImageDrawable(IconDrawable(choice.icon, c.accent, dp(2).toFloat())); background = oval(c.accentSoft)
@@ -1929,7 +2125,7 @@ class MainActivity : Activity() {
             Choice(IconDrawable.Kind.SETTINGS, "Settings") { startActivity(Intent(this, SettingsActivity::class.java)) },
             Choice(if (dark) IconDrawable.Kind.SUN else IconDrawable.Kind.MOON, if (dark) "Light mode" else "Dark mode") {
                 saveDraft()
-                getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("dark", !dark).apply()
+                getSharedPreferences("settings", MODE_PRIVATE).edit().putString(Look.KEY, if (dark) Look.DAY else Look.NIGHT).apply()
                 recreate()
             },
         ))
@@ -1978,7 +2174,7 @@ class MainActivity : Activity() {
             rotation = if (expanded) 180f else 0f
         }, LinearLayout.LayoutParams(dp(36), dp(36)))
         head.contentDescription = "Agents: $active active. " + if (expanded) "Hide progress" else "Show progress"
-        head.setOnClickListener {
+        head.press {
             if (compact) {
                 tasksExpanded = true
                 (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
@@ -2030,11 +2226,11 @@ class MainActivity : Activity() {
         if (tasks.isNotEmpty() && headline.label == "DONE") {
             // Every step is finished: show the approved completion illustration.
             lastProgress = 1f
-            head.addView(picture(R.drawable.character_task_completed, 21, "All steps finished"), LinearLayout.LayoutParams(dp(42), dp(42)))
+            head.addView(picture(R.drawable.character_task_completed, "All steps finished"), LinearLayout.LayoutParams(dp(42), dp(42)))
         } else if (tasks.isNotEmpty()) {
             val share = done / tasks.size.toFloat()
             val active = if (tasks.any { it.state == "active" }) 1f / tasks.size else 0f
-            head.addView(picture(R.drawable.character_working_small, 20, "Assistant working").apply {
+            head.addView(picture(R.drawable.character_working_small, "Assistant working").apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(7) })
             head.addView(ProgressRing(this, c.chip, c.accent, c.ink).apply {
@@ -2044,7 +2240,7 @@ class MainActivity : Activity() {
             lastProgress = share
         } else {
             lastProgress = 0f
-            head.addView(picture(R.drawable.character_working_small, 21, "Assistant working"), LinearLayout.LayoutParams(dp(42), dp(42)))
+            head.addView(picture(R.drawable.character_working_small, "Assistant working"), LinearLayout.LayoutParams(dp(42), dp(42)))
         }
         val words = col().apply { setPadding(dp(11), 0, dp(4), 0) }
         if (listShown) {
@@ -2066,7 +2262,7 @@ class MainActivity : Activity() {
                 rotation = if (toggled) 180f - turned else turned
                 if (toggled) animate().rotation(turned).setDuration(200).start()
             }, LinearLayout.LayoutParams(dp(36), dp(36)))
-            head.setOnClickListener {
+            head.press {
                 if (compact) {
                     // With the keyboard up there is no room for the steps: the tap puts it away and opens them.
                     tasksExpanded = true
@@ -2208,7 +2404,7 @@ class MainActivity : Activity() {
         super.onResume()
         if (ChatService.historyCleared) { ChatService.historyCleared = false; recreate(); return }
         val settings = getSharedPreferences("settings", MODE_PRIVATE)
-        val stale = settings.getBoolean("dark", false) != dark || settings.getBoolean(ChatUi.KEY_REPLY_BUBBLES, false) == plainReplies ||
+        val stale = Look.dark(this) != dark || settings.getBoolean(ChatUi.KEY_REPLY_BUBBLES, false) == plainReplies ||
             settings.getString(ChatUi.KEY_TEXT_SIZE, null) != textChoice ||
             settings.getBoolean(ChatUi.KEY_SENDER_LABELS, false) != senderLabels ||
             settings.getBoolean(ChatUi.KEY_ROOMY_TEXT, false) != roomyText ||
@@ -2226,5 +2422,5 @@ class MainActivity : Activity() {
         if (wheel != null) closeWheel() else if (searchBar.visibility == View.VISIBLE) closeSearch() else super.onBackPressed()
     }
     override fun onPause() { ChatService.chatVisible = false; handler.removeCallbacks(tick); closeWheel(); finishTyping(); saveDraft(); saveReadingPosition(); super.onPause() }
-    override fun onDestroy() { openList?.dismiss(); thumbnails.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { openList?.dismiss(); chatSheet?.dismiss(); thumbnails.shutdownNow(); super.onDestroy() }
 }
