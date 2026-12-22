@@ -10,30 +10,36 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Blossom palette shared by the chat and settings screens: soft pink by day, deep plum at night. */
+/** Sakura palette shared by the chat and settings screens: blossom pink by day, plum night at night. */
 class Palette(dark: Boolean, strongBubbles: Boolean = false) {
-    val canvas = if (dark) Color.rgb(30, 23, 26) else Color.rgb(255, 245, 248)
-    val canvasEnd = if (dark) Color.rgb(37, 27, 31) else Color.rgb(252, 232, 238)
+    val canvas = if (dark) Color.rgb(29, 21, 38) else Color.rgb(255, 246, 248)
+    val canvasEnd = if (dark) Color.rgb(36, 26, 46) else Color.rgb(255, 237, 242)
     /** The page behind the chat at about mid-height, for what has to fade into it. */
-    val page = if (dark) Color.rgb(33, 25, 28) else Color.rgb(254, 239, 243)
-    /** Shade laid over the lower part of the banner picture so the title stays readable. */
-    val header = if (dark) Color.rgb(30, 18, 23) else Color.rgb(56, 26, 36)
+    val page = if (dark) Color.rgb(33, 24, 42) else Color.rgb(255, 241, 245)
+    /** The sky behind the picture on top, from the status bar down until it becomes the page. */
+    val sky = if (dark) Color.rgb(44, 28, 64) else Color.rgb(255, 208, 223)
+    val skyMid = if (dark) Color.rgb(50, 32, 66) else Color.rgb(255, 230, 238)
     /** Agent bubbles, cards and the composer. */
-    val surface = if (dark) Color.rgb(46, 36, 40) else Color.WHITE
+    val surface = if (dark) Color.rgb(44, 33, 55) else Color.WHITE
     /** Your bubbles run from [bubble] to [bubbleEnd]; text on them is [onBubble]. */
-    val bubble = if (strongBubbles) Color.rgb(94, 22, 52) else if (dark) Color.rgb(172, 70, 97) else Color.rgb(208, 88, 116)
-    val bubbleEnd = if (strongBubbles) Color.rgb(66, 14, 38) else if (dark) Color.rgb(147, 56, 80) else Color.rgb(186, 70, 98)
-    val onBubble = Color.WHITE
-    val chip = if (dark) Color.rgb(60, 44, 50) else Color.rgb(253, 230, 236)
-    val line = if (dark) Color.rgb(72, 55, 61) else Color.rgb(243, 208, 217)
-    val ink = if (dark) Color.rgb(248, 237, 240) else Color.rgb(58, 43, 48)
-    val muted = if (dark) Color.rgb(194, 169, 177) else Color.rgb(132, 102, 112)
-    val accent = if (dark) Color.rgb(240, 155, 176) else Color.rgb(198, 80, 107)
-    val accentSoft = if (dark) Color.rgb(76, 48, 58) else Color.rgb(253, 230, 236)
-    val onAccent = if (dark) Color.rgb(42, 26, 32) else Color.WHITE
+    val bubble = if (strongBubbles) Color.rgb(94, 22, 52) else if (dark) Color.rgb(92, 44, 76) else Color.rgb(255, 214, 227)
+    val bubbleEnd = if (strongBubbles) Color.rgb(66, 14, 38) else if (dark) Color.rgb(84, 38, 70) else Color.rgb(255, 205, 221)
+    val onBubble = if (strongBubbles) Color.WHITE else if (dark) Color.rgb(255, 232, 240) else Color.rgb(74, 31, 48)
+    val chip = if (dark) Color.rgb(59, 40, 65) else Color.rgb(255, 230, 238)
+    val line = if (dark) Color.rgb(71, 51, 83) else Color.rgb(246, 211, 221)
+    val ink = if (dark) Color.rgb(248, 236, 242) else Color.rgb(74, 42, 52)
+    val muted = if (dark) Color.rgb(193, 168, 184) else Color.rgb(128, 96, 109)
+    val accent = if (dark) Color.rgb(245, 154, 182) else Color.rgb(194, 67, 107)
+    val accentSoft = if (dark) Color.rgb(76, 48, 70) else Color.rgb(255, 230, 238)
+    val onAccent = if (dark) Color.rgb(59, 14, 33) else Color.WHITE
+    /** The lighter sakura of the flower button and the meters. */
+    val petal = if (dark) Color.rgb(245, 154, 182) else Color.rgb(217, 87, 126)
     val link = if (dark) Color.rgb(157, 189, 230) else Color.rgb(63, 111, 168)
-    val online = if (dark) Color.rgb(127, 209, 168) else Color.rgb(47, 143, 107)
-    val away = if (dark) Color.rgb(217, 176, 98) else Color.rgb(176, 122, 36)
+    val online = if (dark) Color.rgb(134, 211, 168) else Color.rgb(63, 143, 102)
+    val away = if (dark) Color.rgb(243, 195, 122) else Color.rgb(154, 107, 34)
+    /** The tool count from 80 percent, and for its last ten. */
+    val warn = Color.rgb(229, 162, 58)
+    val alarm = Color.rgb(224, 86, 91)
     /** Code boxes are dark in both modes so logs read the same everywhere. */
     val code = if (dark) Color.rgb(22, 16, 19) else Color.rgb(46, 36, 41)
     val codeHead = if (dark) Color.rgb(38, 29, 33) else Color.rgb(66, 53, 59)
@@ -44,7 +50,7 @@ class Palette(dark: Boolean, strongBubbles: Boolean = false) {
     val searchCurrent = Color.rgb(255, 176, 66)
     val searchInk = Color.rgb(58, 43, 48)
     /** The send button once there is something to send. */
-    val send = Color.rgb(168, 74, 99)
+    val send = if (dark) Color.rgb(245, 154, 182) else Color.rgb(194, 67, 107)
     /** The button that takes something away. */
     val danger = Color.rgb(229, 115, 115)
     /** A quoted message inside a reply: a light wash instead of a box. */
@@ -399,7 +405,7 @@ object ChatUi {
     fun addressChanged(currentUrl: String?, agentUrl: String?, dismissedUrl: String?): Boolean =
         currentUrl != null && agentUrl != null && currentUrl != agentUrl && currentUrl != dismissedUrl
 
-    enum class Notice { NONE, ADDRESS, OFFLINE, AWAY, BATTERY }
+    enum class Notice { NONE, ADDRESS, OFFLINE, LIMIT, STOPPED, AWAY, BATTERY }
 
     /**
      * Goes with a connection that is copied before the address has answered, so the agent on the other side
@@ -407,6 +413,22 @@ object ChatUi {
      */
     /** How long an agent is asked to stay after the user's last message. The user may take most of an hour to answer. */
     const val LISTEN_MINUTES = 50
+
+    /** The time until which an agent is asked to stay: [LISTEN_MINUTES] after the user's last message; 0 before one. */
+    fun listenUntil(lastUserMs: Long): Long = if (lastUserMs <= 0L) 0L else lastUserMs + LISTEN_MINUTES * 60_000L
+
+    /** How long an idle agent may be silent before it counts as gone: a waiting one asks every few seconds. */
+    const val STOPPED_AFTER_MS = 3 * 60_000L
+
+    /** An agent that was here, was asked to stay, and has gone quiet: the user can bring it back with "continue". */
+    fun stoppedEarly(now: Long, lastSeen: Long, agentState: String, listenUntil: Long): Boolean =
+        lastSeen > 0L && now < listenUntil && now - lastSeen > (if (agentState == "working") WORKING_WINDOW_MS else STOPPED_AFTER_MS)
+
+    /** A count in the red is only worth a card while it is recent: a new session starts it again. */
+    const val LIMIT_CARD_MS = 2 * 60 * 60_000L
+
+    /** 0 plenty left, 1 most of it used (80 %), 2 the last ten: time for the user to send "continue". */
+    fun toolLevel(used: Int, limit: Int): Int = when { used >= limit - 10 -> 2; used >= limit * 4 / 5 -> 1; else -> 0 }
 
     /**
      * What a new Arena chat is told: where the handoff is, what to do, how long to stay, and the connection.
@@ -419,6 +441,7 @@ object ChatUi {
             "If the tunnel is unavailable, tell me rather than claiming delivery.",
         "Stay in this turn and keep listening. I may take 10 to 40 minutes to answer. After every reply, keep waiting on /chat/listen " +
             "until $LISTEN_MINUTES minutes have passed since my last message; each new message starts the $LISTEN_MINUTES minutes again. " +
+            "Count your tool calls and send the number as tool_calls with your status updates, so I can see it in the app. " +
             "Say in the app before you stop listening.",
         if (chat == null) null else togetherNote(chat),
         note.ifBlank { null },
@@ -646,9 +669,15 @@ object ChatUi {
     const val OFFLINE_CARD_AFTER_MS = 10_000L
 
     /** The one card above the typing box, shown only when something needs you. */
-    fun notice(addressChanged: Boolean, online: Boolean, offlineForMs: Long, present: Boolean, unread: Int, battery: Boolean = false): Notice = when {
+    fun notice(
+        addressChanged: Boolean, online: Boolean, offlineForMs: Long, present: Boolean, unread: Int, battery: Boolean = false,
+        stopped: Boolean = false, limit: Boolean = false,
+    ): Notice = when {
         addressChanged -> Notice.ADDRESS
         !online -> if (offlineForMs >= OFFLINE_CARD_AFTER_MS) Notice.OFFLINE else Notice.NONE
+        // Both are answered the same way: the user types continue in Arena.
+        limit -> Notice.LIMIT
+        stopped -> Notice.STOPPED
         // A bridge that runs, on a phone that may pause it as soon as the screen goes off.
         battery -> Notice.BATTERY
         // Messages are waiting for an agent that is not there.

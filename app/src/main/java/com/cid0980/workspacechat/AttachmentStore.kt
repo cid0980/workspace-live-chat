@@ -52,23 +52,35 @@ class AttachmentStore(private val context: Context) {
     }
 
     /** Stores a picture an agent sent to the chat. It shares the user's attachment limits and shows up in Settings. */
-    fun saveBytes(name: String, mime: String, data: ByteArray, chat: Int = 0): JSONObject {
+    fun saveBytes(name: String, mime: String, data: ByteArray, chat: Int = 0, agent: Int = 0): JSONObject {
         require(data.size in 1..8_000_000) { "Picture exceeds 8 MB" }
-        return store(allocateId(), name, mime, data, chat)
+        return store(allocateId(), name, mime, data, chat, agent)
     }
 
     /** [chat] is the conversation the attachment belongs to; the agent of the other one cannot read it. */
-    private fun store(id: Long, name: String, mime: String, data: ByteArray, chat: Int): JSONObject {
+    private fun store(id: Long, name: String, mime: String, data: ByteArray, chat: Int, agent: Int = 0): JSONObject {
         synchronized(storageLock) {
-            val existing = directory.listFiles()?.filter { it.extension == "bin" }.orEmpty()
-            require(existing.size < 30 && existing.sumOf { it.length() } + data.size <= 100_000_000L) {
-                "Attachment storage full (30 files or 100 MB). Delete saved attachments in Settings to free space"
+            var existing = directory.listFiles()?.filter { it.extension == "bin" }.orEmpty()
+            fun full() = existing.size >= MAX_FILES || existing.sumOf { it.length() } + data.size > MAX_BYTES
+            // The user lets agent pictures be cleared: the oldest of them make room before anything is refused.
+            if (full()) {
+                for (file in existing.sortedBy { it.nameWithoutExtension.toLongOrNull() ?: 0L }) {
+                    val old = file.nameWithoutExtension.toLongOrNull() ?: continue
+                    if (sentBy(old) == 0) continue
+                    delete(old)
+                    existing = existing - file
+                    if (!full()) break
+                }
+            }
+            require(!full()) {
+                "Attachment storage full ($MAX_FILES files or 100 MB). Delete saved attachments in Settings to free space"
             }
             val bytesFile = File(directory, "$id.bin")
             val infoFile = File(directory, "$id.json")
             require(!bytesFile.exists() && !infoFile.exists()) { "Attachment ID already exists" }
             val meta = JSONObject().put("id", id).put("name", name).put("mime", mime).put("size", data.size)
             if (chat != 0) meta.put("chat", chat)
+            if (agent != 0) meta.put("agent", agent)
             try {
                 bytesFile.writeBytes(data)
                 infoFile.writeText(meta.toString())
@@ -91,6 +103,7 @@ class AttachmentStore(private val context: Context) {
         // What was sent in Together belongs to every agent.
         require(chat == null || meta.optInt("chat", 0).let { it == chat || it == ChatUi.TOGETHER }) { "Attachment not found" }
         meta.remove("chat")
+        meta.remove("agent")
         return meta.put("data_base64", Base64.encodeToString(bytes.readBytes(), Base64.NO_WRAP))
     }
 
@@ -152,6 +165,22 @@ class AttachmentStore(private val context: Context) {
 
     fun storageUsageBytes(): Long = directory.listFiles()?.filter { it.extension == "bin" }?.sumOf { it.length() } ?: 0L
 
+    /** Which agent sent this picture; 0 for the user's own files and for pictures saved before this was noted. */
+    fun sentBy(id: Long): Int = runCatching { JSONObject(File(directory, "$id.json").readText()).optInt("agent", 0) }.getOrDefault(0)
+
+    /**
+     * Deletes agents' pictures: the ones named by the chats in [ids] and every one marked with an agent that
+     * [from] accepts. The user's own files are never among them. Returns how many went and how many bytes.
+     */
+    fun clearAgentPictures(ids: Set<Long>, from: (Int) -> Boolean): Pair<Int, Long> = synchronized(storageLock) {
+        var count = 0
+        var bytes = 0L
+        listSaved().filter { it.id in ids || sentBy(it.id).let { agent -> agent != 0 && from(agent) } }.forEach {
+            if (delete(it.id)) { count++; bytes += it.size }
+        }
+        count to bytes
+    }
+
     fun delete(id: Long): Boolean {
         require(id > 0)
         synchronized(storageLock) {
@@ -165,6 +194,8 @@ class AttachmentStore(private val context: Context) {
     }
 
     companion object {
+        const val MAX_FILES = 100
+        const val MAX_BYTES = 100_000_000L
         private val storageLock = Any()
         private var lastAllocatedId = 0L
     }

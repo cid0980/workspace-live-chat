@@ -40,9 +40,9 @@ class SettingsActivity : Activity() {
     private val bg get() = palette.canvas
     private val ink get() = palette.ink
     private val muted get() = palette.muted
-    private val groupFill get() = if (dark) Color.rgb(38, 29, 32) else Color.WHITE
-    private val hairline get() = if (dark) Color.argb(15, 255, 255, 255) else Color.argb(16, 58, 43, 48)
-    private val switchOff get() = if (dark) Color.rgb(78, 62, 68) else Color.rgb(228, 208, 214)
+    private val groupFill get() = palette.surface
+    private val hairline get() = palette.line
+    private val switchOff get() = if (dark) Color.rgb(84, 66, 94) else Color.rgb(232, 208, 216)
     private val handler = Handler(Looper.getMainLooper())
     private val page get() = intent.getStringExtra(EXTRA_PAGE) ?: HOME
     private var scroll: ScrollView? = null
@@ -199,7 +199,7 @@ class SettingsActivity : Activity() {
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, dp(10), 0, 0) }
         buttons.addView(button(cancel, muted, null) { closeQuestion() })
         val confirming = if (danger) button(confirm, CORAL, tint(CORAL, 40)) { closeQuestion(); run() }
-            else button(confirm, Color.WHITE, palette.send) { closeQuestion(); run() }
+            else button(confirm, palette.onAccent, palette.send) { closeQuestion(); run() }
         buttons.addView(confirming, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
         panel.addView(buttons)
         parent.addView(panel, parent.indexOfChild(row.box) + 1, LinearLayout.LayoutParams(-1, -2))
@@ -330,8 +330,8 @@ class SettingsActivity : Activity() {
         question = null; questionRow = null
         statusBadge = null; statusWord = null; statusDot = null; statusDetail = null; checkDetail = null; statusKey = ""
         secondRow = null; guardDetail = null
-        window.statusBarColor=bg;window.navigationBarColor=bg
-        window.decorView.systemUiVisibility=if(dark)0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        window.statusBarColor=bg;window.navigationBarColor=Color.BLACK
+        window.decorView.systemUiVisibility=if(dark)0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         val list=ScrollView(this).apply { setBackgroundColor(bg) }
         scroll=list
         column=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(12),dp(16),dp(35)) }
@@ -386,10 +386,9 @@ class SettingsActivity : Activity() {
 
     private fun home() {
         column.addView(ImageView(this).apply {
-            setImageResource(R.drawable.character_banner);scaleType=ImageView.ScaleType.CENTER_CROP
-            background=fill(groupFill,18);clipToOutline=true
-            contentDescription="Your assistant writing notes under cherry blossoms"
-        },LinearLayout.LayoutParams(-1,dp(120)).apply { topMargin=dp(8) })
+            setImageResource(R.drawable.character_banner);scaleType=ImageView.ScaleType.FIT_CENTER
+            contentDescription="Your assistant waving hello"
+        },LinearLayout.LayoutParams(-1,dp(132)).apply { topMargin=dp(4) })
 
         // What is asked for most often sits on the first page; everything else is one tap into its category.
         section()
@@ -755,7 +754,8 @@ class SettingsActivity : Activity() {
         }
         column.addView(text("${saved.size} ${if (saved.size == 1) "file" else "files"} · ${formatBytes(store.storageUsageBytes())} of 100 MB", 12.5f, muted)
             .apply { setPadding(dp(4), dp(10), dp(4), 0) })
-        section()
+        clearUp(store, saved)
+        section("Saved files")
         for (item in saved) {
             lateinit var row: Line
             row = line(item.name, formatBytes(item.size), glyph(IconDrawable.Kind.CLOSE, muted)) {
@@ -768,7 +768,33 @@ class SettingsActivity : Activity() {
             row.title.apply { setSingleLine(true); ellipsize = TextUtils.TruncateAt.MIDDLE }
             row.box.contentDescription = "${item.name}, ${formatBytes(item.size)}. Delete"
         }
-        caption("Tap a file to delete it. You are asked before anything goes.")
+        caption("Tap a file to delete it. You are asked before anything goes. When the store is full, the oldest pictures your agents sent make room for new files.")
+    }
+
+    /** Many files at once: the pictures agents sent, or everything. Both ask first. */
+    private fun clearUp(store: AttachmentStore, saved: List<AttachmentStore.Info>) {
+        val inChats = (0..ChatUi.TOGETHER).flatMap { Inbox(this, it).agentPictures() }.toSet()
+        val theirs = saved.filter { it.id in inChats || store.sentBy(it.id) != 0 }
+        fun amount(items: List<AttachmentStore.Info>) = "${items.size} ${if (items.size == 1) "file" else "files"} · ${formatBytes(items.sumOf { it.size })}"
+        section("Clear up")
+        if (theirs.isNotEmpty()) {
+            lateinit var row: Line
+            row = line("Delete pictures agents sent", amount(theirs), glyph(IconDrawable.Kind.CLOSE, muted)) {
+                ask(row, "The pictures your agents sent are deleted. Their messages stay in the chat, and your own files stay.",
+                    confirm = "Delete", cancel = "Keep", danger = true) {
+                    store.clearAgentPictures(theirs.map { it.id }.toSet()) { true }
+                    show()
+                }
+            }
+        }
+        lateinit var all: Line
+        all = line("Delete all attachments", amount(saved), glyph(IconDrawable.Kind.CLOSE, muted)) {
+            ask(all, "Every saved file is deleted, yours too. The chat messages stay, but nothing can be downloaded again.",
+                confirm = "Delete all", cancel = "Keep", danger = true) {
+                saved.forEach { store.delete(it.id) }
+                show()
+            }
+        }
     }
 
     private fun updates() {

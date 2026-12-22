@@ -108,6 +108,15 @@ class Inbox(context: Context, chat: Int = 0) {
     }
     @Synchronized fun pending() = rows.count { it.getString("from") == "user" && !it.optBoolean("acknowledged") }
 
+    /** When the user last wrote or corrected something here, 0 if never. */
+    @Synchronized fun lastUserMs(): Long =
+        rows.filter { it.getString("from") == "user" }.maxOfOrNull { maxOf(it.optLong("time_ms"), it.optLong("edited_ms")) } ?: 0L
+
+    /** The IDs of the pictures agents put into this chat; with [agent] given, only that agent's (Together). */
+    @Synchronized fun agentPictures(agent: Int = 0): Set<Long> = rows.mapNotNull { row ->
+        row.optJSONObject("image")?.optLong("id")?.takeIf { row.getString("from") == "agent" && (agent == 0 || row.optInt("agent") == agent) }
+    }.toSet()
+
     /** The user empties the chat: every message goes; the IDs keep counting so an agent's place stays honest. */
     @Synchronized fun clear() { rows.clear(); save() }
 

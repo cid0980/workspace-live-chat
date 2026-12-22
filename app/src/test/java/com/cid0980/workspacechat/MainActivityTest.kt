@@ -364,7 +364,7 @@ class MainActivityTest {
         assertEquals(R.drawable.character_avatar_chat1, headerPortraitForChat(0))
         assertEquals(R.drawable.character_avatar_chat2, headerPortraitForChat(1))
         assertEquals(R.drawable.character_avatar_chat3, headerPortraitForChat(2))
-        assertEquals(R.drawable.workspace_avatar, headerPortraitForChat(ChatUi.TOGETHER))
+        assertEquals(R.drawable.workspace_portrait, headerPortraitForChat(ChatUi.TOGETHER))
     }
 
     @Test

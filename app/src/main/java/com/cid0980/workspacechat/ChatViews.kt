@@ -360,22 +360,6 @@ internal class FoldLayout(context: Context, private val maxPx: Int) : FrameLayou
         super.onMeasure(widthSpec, if (folded) MeasureSpec.makeMeasureSpec(maxPx, MeasureSpec.AT_MOST) else heightSpec)
 }
 
-/** Centre-crop that keeps a chosen point of the picture in view, so a wide banner never cuts off the face. */
-internal class FocusCropImage(context: Context, private val focusX: Float, private val focusY: Float) : ImageView(context) {
-    init { scaleType = ScaleType.MATRIX }
-    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        super.onLayout(changed, left, top, right, bottom)
-        val picture = drawable ?: return
-        val w = picture.intrinsicWidth.toFloat(); val h = picture.intrinsicHeight.toFloat()
-        if (w <= 0f || h <= 0f || width == 0 || height == 0) return
-        val scale = maxOf(width / w, height / h)
-        imageMatrix = Matrix().apply {
-            setScale(scale, scale)
-            postTranslate((width - w * scale) * focusX, (height - h * scale) * focusY)
-        }
-    }
-}
-
 /** Lays children out left to right and wraps to a new line when the row is full. Used for answer buttons. */
 internal class FlowLayout(context: Context, private val gapPx: Int) : ViewGroup(context) {
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
@@ -717,5 +701,56 @@ internal class ChatWheel(
             MotionEvent.ACTION_CANCEL -> onClose()
         }
         return true
+    }
+}
+
+/** A five-petal sakura flower: the send button. */
+internal class FlowerDrawable(color: Int) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+    // One petal with its notched tip, in a space of 100 by 100 whose middle is the middle of the flower.
+    private val petal = Path().apply {
+        moveTo(50f, 50f)
+        cubicTo(34f, 42f, 28f, 24f, 36f, 12f); cubicTo(41f, 5f, 47f, 7f, 50f, 14f)
+        cubicTo(53f, 7f, 59f, 5f, 64f, 12f); cubicTo(72f, 24f, 66f, 42f, 50f, 50f); close()
+    }
+
+    override fun draw(canvas: Canvas) {
+        val size = minOf(bounds.width(), bounds.height()).toFloat()
+        val saved = canvas.save()
+        canvas.translate(bounds.exactCenterX() - size / 2, bounds.exactCenterY() - size / 2)
+        canvas.scale(size / 100f, size / 100f)
+        for (i in 0 until 5) {
+            val turn = canvas.save()
+            canvas.rotate(i * 72f, 50f, 50f)
+            canvas.drawPath(petal, paint)
+            canvas.restoreToCount(turn)
+        }
+        canvas.drawCircle(50f, 50f, 25f, paint)
+        canvas.restoreToCount(saved)
+    }
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+    override fun setColorFilter(filter: ColorFilter?) { paint.colorFilter = filter }
+    @Deprecated("Required by Drawable") override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+/** The bar of the tool count: a rounded track, filled as far as the count has come. */
+internal class Meter(context: Context, private val track: Int) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var fraction = 0f
+    private var fill = 0
+
+    fun set(part: Float, color: Int) {
+        val wanted = part.coerceIn(0f, 1f)
+        if (wanted == fraction && color == fill) return
+        fraction = wanted; fill = color; invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val h = height.toFloat(); val round = h / 2
+        paint.color = track
+        canvas.drawRoundRect(0f, 0f, width.toFloat(), h, round, round, paint)
+        if (fraction <= 0f) return
+        paint.color = fill
+        canvas.drawRoundRect(0f, 0f, maxOf(h, width * fraction), h, round, round, paint)
     }
 }

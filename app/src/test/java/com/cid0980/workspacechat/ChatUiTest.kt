@@ -474,4 +474,24 @@ class ChatUiTest {
         assertEquals("9:41 AM · Saved on phone · Edited after earlier version was read · Not read yet", ChatUi.sentFooter("9:41 AM", false, true, false, readBeforeEdit = true))
         assertEquals("9:41 AM · Saved on phone · Edited after earlier version was read · Read by Agent 2", ChatUi.sentFooterTogether("9:41 AM", false, true, listOf(2), readBeforeEdit = true))
     }
+
+    @Test
+    fun listeningEndsAfterTheLastMessageAndSilenceBeforeThatIsNoticed() {
+        assertEquals(0L, ChatUi.listenUntil(0L))
+        val until = ChatUi.listenUntil(1_000_000L)
+        assertEquals(1_000_000L + ChatUi.LISTEN_MINUTES * 60_000L, until)
+        val now = 2_000_000L
+        val quiet = now - ChatUi.STOPPED_AFTER_MS - 1
+        assertFalse(ChatUi.stoppedEarly(now, 0L, "idle", until))
+        assertFalse(ChatUi.stoppedEarly(now, now - 1_000L, "idle", until))
+        assertTrue(ChatUi.stoppedEarly(now, quiet, "idle", until))
+        // A working agent may be silent for longer, and leaving after the time asked for is fine.
+        assertFalse(ChatUi.stoppedEarly(now, quiet, "working", until))
+        assertFalse(ChatUi.stoppedEarly(until + 1, quiet, "idle", until))
+    }
+
+    @Test
+    fun theToolCountWarnsAtFourFifthsAndAgainForTheLastTen() {
+        assertEquals(listOf(0, 1, 1, 2, 2), listOf(199, 200, 239, 240, 250).map { ChatUi.toolLevel(it, 250) })
+    }
 }

@@ -565,6 +565,28 @@ class SettingsActivityTest {
     }
 
     @Test
+    fun agentPicturesOrEverythingCanBeClearedAtOnceAfterAQuestion() {
+        val store = AttachmentStore(app)
+        store.saveBytes("art.png", "image/png", ByteArray(3_000), agent = 1)
+        store.saveBytes("notes.txt", "text/plain", ByteArray(2_000))
+        val root = open(SettingsActivity.ATTACHMENTS)
+
+        val pictures = rowOf(root, "Delete pictures agents sent")
+        assertEquals(listOf("Delete pictures agents sent", "1 file · 3 kB"), texts(pictures))
+        pictures.performClick()
+        assertEquals(2, store.listSaved().size)
+        text(root, "Delete")!!.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("notes.txt"), store.listSaved().map { it.name })
+
+        rowOf(root, "Delete all attachments").performClick()
+        text(root, "Delete all")!!.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, store.listSaved().size)
+        assertNotNull(text(root, "No saved attachments"))
+    }
+
+    @Test
     fun updatesAndAboutSayWhatIsInstalledAndWhatTheAppCanReach() {
         val updates = open(SettingsActivity.UPDATES)
         assertFalse(rowOf(updates, "Installed version").isClickable)

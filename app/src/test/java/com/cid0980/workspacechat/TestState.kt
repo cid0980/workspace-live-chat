@@ -5,7 +5,7 @@ import android.content.Context
 /** What the bridge keeps for the whole process, put back the way a fresh install leaves it. */
 internal object TestState {
     fun reset(app: Context) {
-        for (name in listOf("inbox", "inbox2", "inbox3", "together", "settings")) app.getSharedPreferences(name, 0).edit().clear().commit()
+        for (name in listOf("inbox", "inbox2", "inbox3", "together", "settings", "session")) app.getSharedPreferences(name, 0).edit().clear().commit()
         ChatService.current = 0
         ChatService.agentChat = 0
         for (side in ChatService.sides) {
