@@ -326,7 +326,7 @@ class MainActivity : Activity() {
             val words = when {
                 pending -> ChatService.state
                 shared -> ChatUi.togetherStatus(online, ChatService.state, here, unread)
-                stopped -> "Agent stopped at ${clock.format(Date(side.lastAgentSeenMs))}" + if (unread > 0) " · $unread unread" else ""
+                stopped -> "Agent stopped at ${ChatUi.time(side.lastAgentSeenMs)}" + if (unread > 0) " · $unread unread" else ""
                 else -> ChatUi.headerStatus(online, ChatService.state, presence, now, lastSeen, unread)
             }
             setText(status, words)
@@ -347,7 +347,7 @@ class MainActivity : Activity() {
                     stopped -> "Stopped"
                     else -> "No agent"
                 }
-                setText(compactStatus, if (until > now && !stopped && present) "$word · till ${clock.format(Date(until))}" else word)
+                setText(compactStatus, if (until > now && !stopped && present) "$word · till ${ChatUi.time(until)}" else word)
             }
             if (online) offlineSince = 0L else if (offlineSince == 0L) offlineSince = now
             val settings = getSharedPreferences("settings", MODE_PRIVATE)
@@ -361,7 +361,7 @@ class MainActivity : Activity() {
             val kind = ChatUi.notice(changed, online, now - offlineSince, present || pending, unread, batteryAsk, stopped, limit)
             renderNotice(kind, when (kind) {
                 ChatUi.Notice.LIMIT -> "${tools!!.used} of ${tools.limit} tool calls are used. In Arena, type continue and send, so the work goes on."
-                ChatUi.Notice.STOPPED -> "It should have listened until ${clock.format(Date(until))}. In Arena, type continue and send."
+                ChatUi.Notice.STOPPED -> "It should have listened until ${ChatUi.time(until)}. In Arena, type continue and send."
                 else -> ""
             })
             showUnseen(unseenChats())
