@@ -435,10 +435,6 @@ object ChatUi {
     /** A count in the red is only worth a card while it is recent: a new session starts it again. */
     const val LIMIT_CARD_MS = 2 * 60 * 60_000L
 
-    /** How wide the header picture may be: the room beside the buttons plus its own empty margin. */
-    fun artWidth(room: Int, clear: Float, full: Int, least: Int): Int =
-        (room / (1f - clear.coerceIn(0f, .5f))).toInt().coerceIn(least, full)
-
     /** 0 plenty left, 1 most of it used (80 %), 2 the last ten: time for the user to send "continue". */
     fun toolLevel(used: Int, limit: Int): Int = when { used >= limit - 10 -> 2; used >= limit * 4 / 5 -> 1; else -> 0 }
 

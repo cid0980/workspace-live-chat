@@ -507,7 +507,7 @@ class SettingsActivity : Activity() {
 
         section("Messages")
         toggle("Replies in bubbles", ChatUi.KEY_REPLY_BUBBLES, false, {
-            if (it) "Replies sit in bubbles beside the portrait" else "Replies are plain text on the page"
+            if (it) "Replies sit in bubbles" else "Replies are plain text on the page"
         })
         toggle("Replies write themselves out", ChatUi.KEY_TYPE_OUT, true, {
             if (it) "A new reply appears word after word; a tap shows the rest" else "A new reply appears all at once"
@@ -529,7 +529,7 @@ class SettingsActivity : Activity() {
         section("Text size")
         // The sample is a line of the chat at the chosen size; it changes with the choice.
         val sample = text("This is how a message in the chat looks.", 15.5f, ink).apply {
-            typeface = Typeface.SERIF; setLineSpacing(0f, 1.2f); setPadding(dp(16), dp(14), dp(16), dp(14))
+            setLineSpacing(0f, 1.2f); setPadding(dp(16), dp(14), dp(16), dp(14))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         group!!.addView(sample)

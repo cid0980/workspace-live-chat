@@ -343,7 +343,7 @@ class MainActivityTest {
         ChatService.sides[1].agentState = "working"
         ChatService.sides[1].agentTasks = listOf(AgentTask("Checking the build", "active"))
         val root = open()
-        assertNotNull(text(root, "[You] You"))
+        assertNull("Your own messages carry no name", text(root, "[You] You"))
         assertEquals(2, texts(root).count { it == "[A2] Agent 2" })
         val progress = described(root, "Agents: 1 active. Show progress")
         assertNotNull(progress)
@@ -368,14 +368,14 @@ class MainActivityTest {
     @Test
     @Config(qualifiers = "w360dp-h800dp-xxhdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun theHeaderPictureKeepsClearOfTheButtons() {
+    fun theButtonsSitAtTheEdgeAndThePictureBelowThem() {
         val root = open()
         val menu = find(root) { it.contentDescription == "Menu" }!!
         val art = find(root) { it.tag == "header-art" }!!
-        fun left(view: View) = IntArray(2).also(view::getLocationOnScreen)[0]
-        val circleEnd = left(menu) + menu.width - 6 * root.resources.displayMetrics.density
-        val girlStart = left(art) + art.width * (menu.context as MainActivity).artClear
-        assertTrue("picture from $girlStart, menu circle to $circleEnd", art.width > 0 && girlStart >= circleEnd - 2)
+        fun at(view: View) = IntArray(2).also(view::getLocationOnScreen)
+        val density = root.resources.displayMetrics.density
+        assertTrue("menu ends at ${at(menu)[0] + menu.width} of ${root.width}", at(menu)[0] + menu.width >= root.width - 7 * density)
+        assertTrue("picture from ${at(art)[1]}, menu to ${at(menu)[1] + menu.height}", art.width > 0 && at(art)[1] >= at(menu)[1] + menu.height)
     }
 
     @Test
@@ -746,7 +746,7 @@ class MainActivityTest {
         // Tapping the bar opens the list below it. The header then only counts, so no step is named twice.
         find(root) { it.contentDescription == "Agent working: Run tests" }!!.performClick()
         val open = texts(root)
-        assertTrue(open.toString(), "Tasks · 1 of 3 done" in open)
+        assertTrue(open.toString(), "Tasks" in open)
         assertTrue(open.toString(), "NOW" !in open && "Next: Publish the APK" !in open)
         assertEquals(1, open.count { it == "Run tests" })
         val finished = text(root, "Read messages")!!
@@ -827,8 +827,8 @@ class MainActivityTest {
     }
 
     private fun openSearch(root: View): EditText {
-        find(root) { it.contentDescription == "Menu" }!!.performClick()
-        pick("Search the chat")
+        find(root) { it.contentDescription == "Search this chat" }!!.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
         return find(root) { it is EditText && it.hint == "Search the chat" } as EditText
     }
 
@@ -838,7 +838,7 @@ class MainActivityTest {
         val root = open()
 
         find(root) { it.contentDescription == "Menu" }!!.performClick()
-        assertEquals(listOf("Search the chat", "Settings", "Dark mode"), listLines())
+        assertEquals(listOf("Settings", "Dark mode"), listLines())
 
         find(root) { it.contentDescription == "Attach a file or mark urgent" }!!.performClick()
         assertEquals(listOf("Attach files", "Saved prompts", "Mark the next message urgent"), listLines())
@@ -1248,7 +1248,7 @@ class MainActivityTest {
 
         var root = open()
         val reply = text(root, "Here is the plan")!!
-        assertEquals(Typeface.SERIF, reply.typeface)
+        assertFalse(reply.typeface == Typeface.SERIF)
         assertNull(bubbleOf(reply).background)
         // The reply may use the whole line; your own message keeps its bubble.
         assertEquals(-1, bubbleOf(reply).layoutParams.width)

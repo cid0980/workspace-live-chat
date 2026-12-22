@@ -226,41 +226,6 @@ internal class PortraitDrawable(private val picture: Bitmap, ring: Int, private 
     @Deprecated("Required by Drawable") override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
-/**
- * Step mark in the task list. Nothing here looks tappable: a ticked rose disc when done, a dot with a slow
- * pulse while in progress, and a small faint dot for what is still to come.
- */
-internal class StepMark(context: Context, private val state: String, private val rose: Int, private val tick: Int, private val faint: Int) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    override fun onDraw(canvas: Canvas) {
-        val x = width / 2f; val y = height / 2f
-        val r = minOf(width, height) / 2f
-        paint.style = Paint.Style.FILL
-        when (state) {
-            "done" -> {
-                paint.color = rose
-                canvas.drawCircle(x, y, r * .86f, paint)
-                paint.style = Paint.Style.STROKE; paint.color = tick; paint.strokeWidth = r * .2f
-                canvas.drawPath(Path().apply { moveTo(x - r * .38f, y + r * .03f); lineTo(x - r * .08f, y + r * .32f); lineTo(x + r * .4f, y - r * .26f) }, paint)
-            }
-            "active" -> {
-                // A ring grows out of the dot and fades, about once every second and a half.
-                val phase = (SystemClock.uptimeMillis() % PULSE_MS) / PULSE_MS.toFloat()
-                paint.color = rose
-                paint.alpha = (110 * (1f - phase)).toInt()
-                canvas.drawCircle(x, y, r * (.42f + .55f * phase), paint)
-                paint.alpha = 255
-                canvas.drawCircle(x, y, r * .42f, paint)
-                if (isShown) postInvalidateDelayed(48)
-            }
-            else -> {
-                paint.color = faint
-                canvas.drawCircle(x, y, r * .26f, paint)
-            }
-        }
-    }
-    private companion object { const val PULSE_MS = 1500L }
-}
 
 /**
  * Progress ring with the count in the middle; it glides from the previous share to the new one. The step
@@ -726,34 +691,6 @@ internal class ChatWheel(
     }
 }
 
-/** A five-petal sakura flower: the send button. */
-internal class FlowerDrawable(color: Int) : Drawable() {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
-    // One petal with its notched tip, in a space of 100 by 100 whose middle is the middle of the flower.
-    private val petal = Path().apply {
-        moveTo(50f, 50f)
-        cubicTo(34f, 42f, 28f, 24f, 36f, 12f); cubicTo(41f, 5f, 47f, 7f, 50f, 14f)
-        cubicTo(53f, 7f, 59f, 5f, 64f, 12f); cubicTo(72f, 24f, 66f, 42f, 50f, 50f); close()
-    }
-
-    override fun draw(canvas: Canvas) {
-        val size = minOf(bounds.width(), bounds.height()).toFloat()
-        val saved = canvas.save()
-        canvas.translate(bounds.exactCenterX() - size / 2, bounds.exactCenterY() - size / 2)
-        canvas.scale(size / 100f, size / 100f)
-        for (i in 0 until 5) {
-            val turn = canvas.save()
-            canvas.rotate(i * 72f, 50f, 50f)
-            canvas.drawPath(petal, paint)
-            canvas.restoreToCount(turn)
-        }
-        canvas.drawCircle(50f, 50f, 25f, paint)
-        canvas.restoreToCount(saved)
-    }
-    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
-    override fun setColorFilter(filter: ColorFilter?) { paint.colorFilter = filter }
-    @Deprecated("Required by Drawable") override fun getOpacity() = PixelFormat.TRANSLUCENT
-}
 
 /** The bar of the tool count: a rounded track, filled as far as the count has come. */
 internal class Meter(context: Context, private val track: Int) : View(context) {
