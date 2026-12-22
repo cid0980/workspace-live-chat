@@ -53,6 +53,9 @@ class SettingsActivityTest {
     /** The row a title belongs to: title, its column of text, then the row itself. */
     private fun rowOf(root: View, title: String) = text(root, title)!!.parent.parent as ViewGroup
 
+    /** The row of one chat's connection section: the title alone does not say which chat. */
+    private fun forChat(root: View, title: String, chat: Int) = find(root) { it.contentDescription == "$title, Chat $chat" } as ViewGroup
+
     /** Every row with this title, from the top of the page down. */
     private fun rowsOf(view: View, title: String, out: MutableList<ViewGroup> = mutableListOf()): List<ViewGroup> {
         if (view is TextView && view.text.toString() == title) out += view.parent.parent as ViewGroup
@@ -216,12 +219,14 @@ class SettingsActivityTest {
         val controller = start(SettingsActivity.CONNECTION)
         val root = controller.get().findViewById<ViewGroup>(android.R.id.content)
 
-        val title = text(root, "‹  Connection")!!
-        assertEquals("Back", title.contentDescription)
-        title.performClick()
+        val heading = find(root) { it.contentDescription == "Back" } as ViewGroup
+        assertNotNull(text(heading, "Connection"))
+        val chevron = heading.getChildAt(0).layoutParams
+        assertEquals((root.resources.displayMetrics.density * 44 + .5f).toInt(), minOf(chevron.width, chevron.height))
+        heading.performClick()
         assertTrue(controller.get().isFinishing)
 
-        assertEquals("Back to the chat", text(open(), "‹  Settings")!!.contentDescription)
+        assertNotNull(text(find(open()) { it.contentDescription == "Back to the chat" }!!, "Settings"))
     }
 
     @Test
@@ -229,9 +234,9 @@ class SettingsActivityTest {
         val shown = texts(open(SettingsActivity.CONNECTION))
 
         val order = listOf(
-            "Now", "Bridge status", "Address check", "For the agent in Chat 1", "Copy Chat 1 prompt", "Copy Chat 1 connection",
-            "For the agent in Chat 2", "Copy Chat 2 prompt", "Copy Chat 2 connection",
-            "For the agent in Chat 3", "Copy Chat 3 prompt", "Copy Chat 3 connection",
+            "Now", "Bridge status", "Address check", "For the agent in Chat 1", "Copy prompt", "Copy connection",
+            "For the agent in Chat 2", "Copy prompt", "Copy connection",
+            "For the agent in Chat 3", "Copy prompt", "Copy connection",
             "Each chat has its own token, so an Arena chat only sees the conversation you gave it, and Together, which all of them share. " +
                 "Give each Arena chat its own prompt, and share these details only with an agent you trust.",
             "Bridge", "Stop the bridge", "Rotate access token", "A restarted bridge gets a new address. A rotated token keeps the address.",
@@ -281,7 +286,7 @@ class SettingsActivityTest {
         assertNotNull(text(look, "Replies are plain text on the page"))
         bubbles.performClick()
         assertTrue(prefs.getBoolean(ChatUi.KEY_REPLY_BUBBLES, false))
-        assertNotNull(text(look, "Replies sit in bubbles beside the portrait"))
+        assertNotNull(text(look, "Replies sit in bubbles"))
 
         // Night redraws the page in the other palette and stays chosen.
         assertEquals("Selected", rowOf(look, "Follow the phone").stateDescription)
@@ -315,7 +320,7 @@ class SettingsActivityTest {
     @Test
     fun copyingSaysCopiedForAMoment() {
         val root = open(SettingsActivity.CONNECTION)
-        val row = rowOf(root, "Copy Chat 1 connection")
+        val row = forChat(root, "Copy connection", 1)
 
         row.performClick()
 
@@ -326,22 +331,22 @@ class SettingsActivityTest {
         assertTrue(texts(row).toString(), texts(row).any { it.startsWith("Copied") })
 
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
-        assertEquals(listOf("Copy Chat 1 connection", "The address and the token of Chat 1"), texts(row))
+        assertEquals(listOf("Copy connection", "The address and the token of Chat 1"), texts(row))
 
         // With nothing to copy the row says why, and then says what it does again.
         ChatService.url = null
-        val prompt = rowOf(root, "Copy Chat 1 prompt")
+        val prompt = forChat(root, "Copy prompt", 1)
         prompt.performClick()
-        assertEquals(listOf("Copy Chat 1 prompt", "Wait for a connected tunnel, then copy the prompt"), texts(prompt))
+        assertEquals(listOf("Copy prompt", "Wait for a connected tunnel, then copy the prompt"), texts(prompt))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
-        assertEquals(listOf("Copy Chat 1 prompt", "For a new Arena chat: handoff, address and token"), texts(prompt))
+        assertEquals(listOf("Copy prompt", "For a new Arena chat: handoff, address and token"), texts(prompt))
     }
 
     @Test
     fun thePromptForANewChatAsksTheAgentToStayAndCarriesTheConnection() {
         val root = open(SettingsActivity.CONNECTION)
 
-        rowOf(root, "Copy Chat 1 prompt").performClick()
+        forChat(root, "Copy prompt", 1).performClick()
 
         val copied = clip()
         assertEquals(ChatUi.newChatPrompt("https://calm-rose-petal-example.trycloudflare.com", "test-token", chat = 0), copied)
@@ -355,7 +360,7 @@ class SettingsActivityTest {
         prefs.edit().putString("token2", "second-token").putString("token3", "third-token").commit()
         val root = open(SettingsActivity.CONNECTION)
         for ((chat, token) in listOf("test-token", "second-token", "third-token").withIndex()) {
-            rowOf(root, "Open Arena for Chat ${chat + 1}").performClick()
+            forChat(root, "Open in Arena", chat + 1).performClick()
             assertEquals(ChatUi.newChatPrompt("https://calm-rose-petal-example.trycloudflare.com", token, chat = chat), clip())
             val primary = (app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip!!
             assertTrue(primary.description.extras.getBoolean("android.content.extra.IS_SENSITIVE"))
@@ -365,9 +370,9 @@ class SettingsActivityTest {
             assertNull(launched.extras)
         }
         assertTrue(ChatService.severalChatsInUse(app))
-        assertNotNull(text(root, "Copy Chat 1 connection"))
-        assertNotNull(text(root, "Copy Chat 2 connection"))
-        assertNotNull(text(root, "Copy Chat 3 connection"))
+        assertNotNull(forChat(root, "Copy connection", 1))
+        assertNotNull(forChat(root, "Copy connection", 2))
+        assertNotNull(forChat(root, "Copy connection", 3))
     }
 
     @Test
@@ -390,10 +395,10 @@ class SettingsActivityTest {
     @Test
     fun openArenaDoesNotLaunchOrOverwriteClipboardWithoutAConnection() {
         val root = open(SettingsActivity.CONNECTION)
-        rowOf(root, "Copy Chat 1 connection").performClick()
+        forChat(root, "Copy connection", 1).performClick()
         val previous = clip()
         ChatService.url = null
-        rowOf(root, "Open Arena for Chat 1").performClick()
+        forChat(root, "Open in Arena", 1).performClick()
         assertEquals(previous, clip())
         assertNull(shadowOf(app).nextStartedActivity)
         assertNotNull(text(root, "Wait for a connection before opening Arena"))
@@ -446,7 +451,10 @@ class SettingsActivityTest {
         val root = open(SettingsActivity.CONNECTION)
 
         rowOf(root, "Stop the bridge").performClick()
-        text(root, "Keep running")!!.performClick()
+        // The last "Keep running" on the page is the answer; an earlier one is a step of the checklist.
+        val answers = ArrayList<View>()
+        find(root) { if (it is TextView && it.text.toString() == "Keep running") answers += it; false }
+        answers.last().performClick()
         assertNull(shadowOf(app).nextStoppedService)
 
         rowOf(root, "Stop the bridge").performClick()
@@ -459,9 +467,10 @@ class SettingsActivityTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
         assertNull(text(root, "Stop the bridge"))
         assertNotNull(text(root, "The bridge is stopped"))
-        rowOf(root, "Start the bridge").performClick()
+        val start = rowsOf(root, "Start the bridge").last()
+        start.performClick()
         assertEquals(ChatService::class.java.name, shadowOf(app).nextStartedService.component!!.className)
-        assertEquals(listOf("Start the bridge", "Starting…"), texts(rowOf(root, "Start the bridge")))
+        assertEquals(listOf("Start the bridge", "Starting…"), texts(start))
     }
 
     @Test
@@ -973,33 +982,33 @@ class SettingsActivityTest {
 
         // Chat 1 is open in the app, and Chat 2 was never opened: its rows are there all the same.
         assertFalse(ChatService.severalChatsInUse(app))
-        rowOf(root, "Copy Chat 1 connection").performClick()
+        forChat(root, "Copy connection", 1).performClick()
         assertEquals(ChatUi.GUIDE_NOTE + "\nURL: $address\nToken: test-token", clip())
         assertFalse(ChatService.severalChatsInUse(app))
 
-        val second = rowOf(root, "Copy Chat 2 connection")
-        assertEquals(listOf("Copy Chat 2 connection", "The address and the token of Chat 2"), texts(second))
+        val second = forChat(root, "Copy connection", 2)
+        assertEquals(listOf("Copy connection", "The address and the token of Chat 2"), texts(second))
         second.performClick()
         assertEquals(ChatUi.GUIDE_NOTE + "\nURL: $address\nToken: second-token", clip())
         // A chat that was handed to an agent is in use, so notifications say which chat they are about.
         assertTrue(ChatService.severalChatsInUse(app))
         assertEquals(0, ChatService.current)
 
-        rowOf(root, "Copy Chat 2 prompt").performClick()
+        forChat(root, "Copy prompt", 2).performClick()
         assertEquals(ChatUi.newChatPrompt(address, "second-token", chat = 1), clip())
         assertTrue(clip(), clip().contains("for Chat 2 of the app"))
-        rowOf(root, "Copy Chat 1 prompt").performClick()
+        forChat(root, "Copy prompt", 1).performClick()
         assertTrue(clip(), clip().endsWith("URL: $address\nToken: test-token"))
 
         // Chat 3 has the same two rows, with its own token and its own place in Together.
         prefs.edit().putString("token3", "third-token").commit()
-        rowOf(root, "Copy Chat 3 connection").performClick()
+        forChat(root, "Copy connection", 3).performClick()
         assertEquals(ChatUi.GUIDE_NOTE + "\nURL: $address\nToken: third-token", clip())
-        val third = rowOf(root, "Copy Chat 3 prompt")
+        val third = forChat(root, "Copy prompt", 3)
         third.performClick()
         assertEquals(ChatUi.newChatPrompt(address, "third-token", chat = 2), clip())
         assertTrue(clip(), clip().contains("You are Agent 3 there."))
-        assertEquals(listOf("Copy Chat 3 prompt", "Copied · clear the clipboard after pasting"), texts(third))
+        assertEquals(listOf("Copy prompt", "Copied · clear the clipboard after pasting"), texts(third))
     }
 
     @Test
@@ -1043,13 +1052,13 @@ class SettingsActivityTest {
     @Test
     fun aChatWithoutATokenYetSaysSoInsteadOfCopying() {
         val root = open(SettingsActivity.CONNECTION)
-        rowOf(root, "Copy Chat 1 connection").performClick()
+        forChat(root, "Copy connection", 1).performClick()
 
         // Chat 2 gets its token when the bridge next starts.
-        val second = rowOf(root, "Copy Chat 2 prompt")
+        val second = forChat(root, "Copy prompt", 2)
         second.performClick()
 
-        assertEquals(listOf("Copy Chat 2 prompt", "Wait for a connected tunnel, then copy the prompt"), texts(second))
+        assertEquals(listOf("Copy prompt", "Wait for a connected tunnel, then copy the prompt"), texts(second))
         assertTrue(clip(), clip().endsWith("Token: test-token"))
         assertFalse(ChatService.severalChatsInUse(app))
     }

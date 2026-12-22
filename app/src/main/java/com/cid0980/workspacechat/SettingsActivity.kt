@@ -13,6 +13,10 @@ import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.text.TextUtils
 import android.text.Editable
 import android.text.TextWatcher
@@ -41,7 +45,7 @@ class SettingsActivity : Activity() {
     private val ink get() = palette.ink
     private val muted get() = palette.muted
     private val groupFill get() = palette.surface
-    private val hairline get() = palette.line
+    private val hairline get() = tint(palette.line, 170)
     private val switchOff get() = if (dark) Color.rgb(84, 66, 94) else Color.rgb(232, 208, 216)
     private val handler = Handler(Looper.getMainLooper())
     private val page get() = intent.getStringExtra(EXTRA_PAGE) ?: HOME
@@ -134,8 +138,8 @@ class SettingsActivity : Activity() {
         column.addView(group, LinearLayout.LayoutParams(-1, -2).apply { if (title == null) topMargin = dp(12) })
     }
     /** The explanation of a group sits under its container, small and quiet. */
-    private fun caption(info: String) {
-        column.addView(text(info, 12f, muted).apply { setLineSpacing(0f, 1.1f); setPadding(dp(4), dp(7), dp(4), 0) })
+    private fun caption(info: CharSequence) {
+        column.addView(text("", 12f, muted).apply { this.text = info; setLineSpacing(0f, 1.1f); setPadding(dp(4), dp(8), dp(4), 0) })
     }
     private fun line(title: String, detail: String, end: View?, run: (() -> Unit)?): Line {
         val parent = group!!
@@ -144,7 +148,7 @@ class SettingsActivity : Activity() {
         }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(if (detail.isEmpty()) 52 else 60); setPadding(dp(16), dp(9), dp(12), dp(9))
+            minimumHeight = dp(48); setPadding(dp(16), dp(14), dp(16), dp(14))
         }
         if (run != null) {
             box.background = RippleDrawable(ColorStateList.valueOf(tint(palette.accent, 44)), null, ColorDrawable(Color.WHITE))
@@ -161,6 +165,17 @@ class SettingsActivity : Activity() {
         parent.addView(box, LinearLayout.LayoutParams(-1, -2))
         return Line(box, head, sub, slot)
     }
+    /** A row that only reports: a dimmer ground than the rows that can be tapped. */
+    private fun quiet(row: Line) { row.box.background = ColorDrawable(tint(palette.muted, if (dark) 26 else 18)) }
+
+    /** A row of a numbered checklist: the number in a small circle before the words. */
+    private fun step(number: Int, row: Line) {
+        row.box.addView(text("$number", 12.5f, palette.accent, true).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(tint(palette.accent, if (dark) 44 else 30)) }
+        }, 0, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(12) })
+    }
+
     /** A row that leads somewhere: another page, Android's own screen, a check. */
     private fun open(title: String, detail: String, run: () -> Unit) = line(title, detail, glyph(IconDrawable.Kind.NEXT, muted), run)
 
@@ -263,11 +278,16 @@ class SettingsActivity : Activity() {
             if (secret) clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
             (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(clip)
             say(row, if (secret) "Copied · clear the clipboard after pasting" else "Copied", COPIED_MS)
-            row.end.removeAllViews(); row.end.addView(glyph(IconDrawable.Kind.CHECK, palette.accent))
-            handler.removeCallbacksAndMessages(row.end)
-            handler.postDelayed({ row.end.removeAllViews(); row.end.addView(glyph(IconDrawable.Kind.COPY, muted)) }, row.end, COPIED_MS)
+            ticked(row, IconDrawable.Kind.COPY)
         }
         return row
+    }
+
+    /** The row's mark turns into a tick for a moment. */
+    private fun ticked(row: Line, rest: IconDrawable.Kind) {
+        row.end.removeAllViews(); row.end.addView(glyph(IconDrawable.Kind.CHECK, palette.accent))
+        handler.removeCallbacksAndMessages(row.end)
+        handler.postDelayed({ row.end.removeAllViews(); row.end.addView(glyph(rest, muted)) }, row.end, COPIED_MS)
     }
 
     private fun notice(message:String) = Toast.makeText(this,message,Toast.LENGTH_LONG).show()
@@ -361,12 +381,17 @@ class SettingsActivity : Activity() {
         // The slide has already carried the page off: no second animation.
         @Suppress("DEPRECATION")
         setContentView(SwipeBack(this) { finish(); overridePendingTransition(0, 0) }.apply { addView(list, FrameLayout.LayoutParams(-1, -1)) })
-        column.addView(text("‹  ${TITLES[page] ?: "Settings"}",24f,ink,true).apply {
-            typeface=Typeface.create(Typeface.SERIF,Typeface.BOLD);setPadding(dp(2),dp(8),0,dp(8))
-            minHeight=dp(56);gravity=Gravity.CENTER_VERTICAL
-            background=RippleDrawable(ColorStateList.valueOf(tint(palette.accent,44)),null,ColorDrawable(Color.WHITE))
-            contentDescription=if (page == HOME) "Back to the chat" else "Back";setOnClickListener {finish()}
-        })
+        // The chevron is a full 44 dp target, and the name beside it goes back too.
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(52)
+            background = RippleDrawable(ColorStateList.valueOf(tint(palette.accent, 44)), null, ColorDrawable(Color.WHITE))
+            contentDescription = if (page == HOME) "Back to the chat" else "Back"
+            setOnClickListener { finish() }
+        }
+        heading.addView(glyph(IconDrawable.Kind.NEXT, ink).apply { rotation = 180f; setPadding(dp(10), dp(10), dp(10), dp(10)) },
+            LinearLayout.LayoutParams(dp(44), dp(44)))
+        heading.addView(text(TITLES[page] ?: "Settings", 22f, ink, true).apply { setPadding(dp(4), 0, 0, 0) })
+        column.addView(heading, LinearLayout.LayoutParams(-1, -2).apply { marginStart = -dp(8) })
         storageGranted = PhoneStorage.androidGranted()
         batteryFree = batteryUnrestricted()
         when (page) {
@@ -397,6 +422,7 @@ class SettingsActivity : Activity() {
         badge.addView(dot, LinearLayout.LayoutParams(dp(13), dp(13)).apply { marginEnd = dp(4) })
         badge.addView(word)
         val status = line("Bridge status", "…", badge, run)
+        if (run == null) quiet(status)
         status.detail.apply { setSingleLine(true); ellipsize = TextUtils.TruncateAt.MIDDLE }
         statusBadge = badge; statusDot = dot; statusWord = word; statusDetail = status.detail; statusKey = ""
     }
@@ -513,7 +539,7 @@ class SettingsActivity : Activity() {
             if (it) "A new reply appears word after word; a tap shows the rest" else "A new reply appears all at once"
         })
         toggle("Show sender names", ChatUi.KEY_SENDER_LABELS, false, {
-            if (it) "Every message shows who sent it" else "Together shows agent names above each group"
+            if (it) "Each reply shows which agent wrote it" else "Only Together names its agents"
         })
         toggle("Roomier message text", ChatUi.KEY_ROOMY_TEXT, false, {
             if (it) "More space between lines in messages" else "Standard message line spacing"
@@ -529,10 +555,17 @@ class SettingsActivity : Activity() {
         section("Text size")
         // The sample is a line of the chat at the chosen size; it changes with the choice.
         val sample = text("This is how a message in the chat looks.", 15.5f, ink).apply {
-            setLineSpacing(0f, 1.2f); setPadding(dp(16), dp(14), dp(16), dp(14))
+            setLineSpacing(0f, 1.2f)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        group!!.addView(sample)
+        // Set apart as a preview, so that it does not read as one of the choices under it.
+        val preview = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(10), dp(14), dp(12))
+            background = fill(tint(palette.accent, if (dark) 30 else 20), 12)
+        }
+        preview.addView(text("Preview", 11f, muted, true).apply { setPadding(0, 0, 0, dp(4)) })
+        preview.addView(sample)
+        group!!.addView(preview, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(12), dp(12), dp(10)) })
         val sizes = ArrayList<Pair<String, Line>>()
         fun mark() {
             val chosen = prefs.getString(ChatUi.KEY_TEXT_SIZE, "normal")
@@ -609,15 +642,15 @@ class SettingsActivity : Activity() {
     private fun connection() {
         shownRunning = ChatService.state != "Stopped"
         section("Getting started")
-        line("1 · Start the bridge", "Turn it on in the chat; wait for the address to answer", null, null)
-        line("2 · Copy a connection", "Choose the chat below and keep its token private", null, null)
-        line("3 · Paste it into Arena", "An agent listens only while its Arena turn is active", null, null)
-        open("4 · Keep running", "Review battery settings for screen-off use") { go(RUNNING) }
+        step(1, line("Start the bridge", "Turn it on in the chat; wait for the address to answer", null, null))
+        step(2, line("Copy a connection", "Choose the chat below and keep its token private", null, null))
+        step(3, line("Paste it into Arena", "An agent listens only while its Arena turn is active", null, null))
+        step(4, open("Keep running", "Review battery settings for screen-off use") { go(RUNNING) })
         caption("This checklist is optional. A reachable address does not by itself mean an agent is listening.")
         section("Now")
         statusRow(null)
         // The bridge asks for its own address once a minute; this row says what came back.
-        checkDetail = line("Address check", "…", null, null).detail
+        checkDetail = line("Address check", "…", null, null).also(::quiet).detail
         if (prefs.getBoolean(SecondRoute.KEY, false)) {
             // The stand-in address while Cloudflare has not published the main one. A tap copies the connection that works now.
             lateinit var route: Line
@@ -645,7 +678,7 @@ class SettingsActivity : Activity() {
             lock.title.setTextColor(CORAL)
             guardDetail = lock.detail
         } else {
-            guardDetail = line("Wrong tokens", "…", null, null).detail
+            guardDetail = line("Wrong tokens", "…", null, null).also(::quiet).detail
         }
         refreshStatus()
 
@@ -653,15 +686,16 @@ class SettingsActivity : Activity() {
         for (chat in 0 until ChatUi.CHATS) {
             val name = ChatUi.chatName(chat)
             section("For the agent in $name")
-            copyLine("Copy $name prompt", "For a new Arena chat: handoff, address and token", "Blossom Bridge new Arena prompt",
+            // The heading names the chat, so the rows stay short. A screen reader still hears which chat.
+            copyLine("Copy prompt", "For a new Arena chat: handoff, address and token", "Blossom Bridge new Arena prompt",
                 "Wait for a connected tunnel, then copy the prompt") {
                 Connection.prompt(this, chat)?.also { handedOut(chat) }
-            }
-            copyLine("Copy $name connection", "The address and the token of $name", "Blossom Bridge connection", "The bridge is not connected yet") {
+            }.box.contentDescription = "Copy prompt, $name"
+            copyLine("Copy connection", "The address and the token of $name", "Blossom Bridge connection", "The bridge is not connected yet") {
                 Connection.of(this, chat)?.also { handedOut(chat) }
-            }
+            }.box.contentDescription = "Copy connection, $name"
             lateinit var arena: Line
-            arena = open("Open Arena for $name", "Copies the prompt, then opens Arena. Paste it there.") {
+            arena = open("Open in Arena", "Copies the prompt, then opens Arena. Paste it there.") {
                 val prompt = Connection.prompt(this, chat)
                 if (prompt == null) {
                     say(arena, "Wait for a connection before opening Arena")
@@ -669,10 +703,11 @@ class SettingsActivity : Activity() {
                     try {
                         Connection.put(this, "Blossom Bridge new Arena prompt", prompt)
                     } catch (_: Exception) {
-                        say(arena, "Could not copy the prompt. Try Copy $name prompt.")
+                        say(arena, "Could not copy the prompt. Try Copy prompt.")
                         return@open
                     }
                     handedOut(chat)
+                    ticked(arena, IconDrawable.Kind.NEXT)
                     try {
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://arena.ai/agent")))
                         say(arena, "Copied. Paste in Arena, then clear the clipboard.")
@@ -683,6 +718,7 @@ class SettingsActivity : Activity() {
                     }
                 }
             }
+            arena.box.contentDescription = "Open in Arena, $name"
         }
         caption("Each chat has its own token, so an Arena chat only sees the conversation you gave it, and Together, which all of them share. Give each Arena chat its own prompt, and share these details only with an agent you trust.")
 
@@ -754,7 +790,14 @@ class SettingsActivity : Activity() {
             section("This phone's own battery saver")
             val page = open("Open the phone's page for this app", "Its battery and background switches are there") {}
             page.box.setOnClickListener { if (!Battery.appPage(this)) page.detail.text = "Open the phone's Settings, Apps, Blossom Bridge" }
-            caption(steps)
+            caption(SpannableStringBuilder(steps).apply {
+                for (path in Battery.makerPaths) {
+                    val at = steps.indexOf(path)
+                    if (at < 0) continue
+                    setSpan(StyleSpan(Typeface.BOLD), at, at + path.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(ForegroundColorSpan(ink), at, at + path.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            })
         }
 
         section("After a restart")

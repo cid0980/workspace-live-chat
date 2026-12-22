@@ -53,6 +53,14 @@ internal object Battery {
      * What the maker of this phone needs on top of Android's own setting, in the words of its Settings, or
      * nothing for a phone that has no battery saver of its own. The names differ a little between versions.
      */
+    /** The menu paths inside [makerSteps], which the screen sets in bold. */
+    val makerPaths = listOf(
+        "Apps, App management, Blossom Bridge, Battery usage", "Battery, More settings",
+        "Battery, Background power consumption management, Blossom Bridge", "Apps, Autostart",
+        "Apps, Manage apps, Blossom Bridge", "Battery, Background usage limits, Never sleeping apps",
+        "Battery, App launch, Blossom Bridge",
+    )
+
     fun makerSteps(maker: String = Build.MANUFACTURER ?: ""): String? = when (maker.trim().lowercase()) {
         "oppo", "realme", "oneplus" ->
             "In the phone's Settings: Apps, App management, Blossom Bridge, Battery usage: turn on Allow background activity and Allow auto launch. " +
