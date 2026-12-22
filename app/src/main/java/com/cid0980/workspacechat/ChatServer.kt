@@ -345,12 +345,12 @@ internal class ChatServer(
                         while (msgs.length() == 0 && others.length() == 0 && System.currentTimeMillis() < deadline) {
                             val remaining = deadline - System.currentTimeMillis()
                             if (remaining <= 0L) break
-                            synchronized(listenLock) {
-                                try {
+                            try {
+                                synchronized(listenLock) {
                                     listenLock.wait(minOf(remaining, 200L))
-                                } catch (_: InterruptedException) {
-                                    break
                                 }
+                            } catch (_: InterruptedException) {
+                                break
                             }
                             msgs = mine()
                             others = shared()
