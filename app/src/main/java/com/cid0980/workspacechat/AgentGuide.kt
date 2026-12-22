@@ -45,6 +45,7 @@ internal object AgentGuide {
         """,
         """
         THE TASK CARD
+        - The top-right character in every chat header uses its own eight-frame looping float/sway animation; each chat keeps its own art. The empty-chat welcome illustration has extra spacing so it does not visually collide with the header art.
         - POST /agent/status {"state":"working","message":"Short current task","tasks":[{"text":"Run tests","state":"active"}]} shows a card above the typing box: a progress ring, the current step, the next one and how long the current step has been running. The same steps are in the phone's ongoing notification and on the home screen widget.
         - At most 12 steps; each is pending, active or done. Send the whole list every time, mark a step done when it really is, and send the list again whenever you move to another step. A list that stands still reads as being stuck.
         - Send {"state":"idle"} when you only wait. Never show work that is not happening.

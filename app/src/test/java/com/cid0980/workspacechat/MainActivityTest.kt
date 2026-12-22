@@ -411,6 +411,23 @@ class MainActivityTest {
     }
 
     @Test
+    fun headerCharacterIsARealEightFrameLoop() {
+        val root = open()
+        val art = find(root) { it.tag == "header-art" } as android.widget.ImageView
+        val loop = art.drawable as android.graphics.drawable.AnimationDrawable
+        assertEquals(8, loop.numberOfFrames)
+        assertFalse(loop.isOneShot)
+    }
+
+    @Test
+    fun emptyWelcomeIllustrationHasASeparationGapBelowHeader() {
+        val root = open()
+        val art = find(root) { it.contentDescription == "Your assistant greeting you among cherry blossoms" }!!
+        val margin = (art.layoutParams as android.widget.LinearLayout.LayoutParams).topMargin
+        assertTrue(margin >= (18 * root.resources.displayMetrics.density + .5f).toInt())
+    }
+
+    @Test
     @Config(qualifiers = "w360dp-h800dp-xxhdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun theButtonsSitAtTheEdgeAndThePictureBelowThem() {
@@ -475,6 +492,10 @@ class MainActivityTest {
         assertEquals(R.drawable.character_header_chat2, bannerForChat(1))
         assertEquals(R.drawable.character_header_chat3, bannerForChat(2))
         assertEquals(R.drawable.character_banner, bannerForChat(ChatUi.TOGETHER))
+        assertEquals(R.drawable.header_chat1_motion, headerMotionForChat(0))
+        assertEquals(R.drawable.header_chat2_motion, headerMotionForChat(1))
+        assertEquals(R.drawable.header_chat3_motion, headerMotionForChat(2))
+        assertEquals(R.drawable.header_together_motion, headerMotionForChat(ChatUi.TOGETHER))
         assertEquals(R.drawable.character_avatar_chat1, headerPortraitForChat(0))
         assertEquals(R.drawable.character_avatar_chat2, headerPortraitForChat(1))
         assertEquals(R.drawable.character_avatar_chat3, headerPortraitForChat(2))

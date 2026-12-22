@@ -46,6 +46,14 @@ internal fun bannerForChat(chat: Int): Int = when (chat) {
     else -> R.drawable.character_banner
 }
 
+/** Each chat keeps its own character, all with the same small looping header motion. */
+internal fun headerMotionForChat(chat: Int): Int = when (chat) {
+    0 -> R.drawable.header_chat1_motion
+    1 -> R.drawable.header_chat2_motion
+    2 -> R.drawable.header_chat3_motion
+    else -> R.drawable.header_together_motion
+}
+
 /** The picture in the list of chats follows the same chat identity. */
 internal fun headerPortraitForChat(chat: Int): Int = when (chat) {
     0 -> R.drawable.character_avatar_chat1
@@ -706,10 +714,16 @@ class MainActivity : Activity() {
         headerUnder.addView(state, LinearLayout.LayoutParams(0, -2, 1f).apply { topMargin = dp(2); marginEnd = dp(6) })
 
         headerArt = ImageView(this).apply {
-            setImageBitmap(decode(bannerForChat(chat), dp(128)))
+            setImageResource(headerMotionForChat(chat))
             tag = "header-art"
             scaleType = ImageView.ScaleType.FIT_END
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) { syncHeaderAnimation() }
+                override fun onViewDetachedFromWindow(v: View) {
+                    (drawable as? android.graphics.drawable.AnimationDrawable)?.stop()
+                }
+            })
         }
         headerUnder.addView(headerArt, LinearLayout.LayoutParams(dp(132), dp(128)))
         header.addView(headerUnder, LinearLayout.LayoutParams(-1, -2))
@@ -719,11 +733,20 @@ class MainActivity : Activity() {
         return header
     }
 
+    private fun syncHeaderAnimation() {
+        if (!::headerArt.isInitialized) return
+        val animation = headerArt.drawable as? android.graphics.drawable.AnimationDrawable ?: return
+        if (!compact && headerUnder.visibility == View.VISIBLE && headerArt.visibility == View.VISIBLE &&
+            window.decorView.windowVisibility == View.VISIBLE) animation.start()
+        else animation.stop()
+    }
+
     /** While the keyboard is open the top is one row; the count stays in it. */
     private fun shapeHeader() {
         header.setPadding(dp(12), dp(4), 0, if (compact) dp(6) else 0)
         show(headerUnder, !compact)
         show(headerArt, !compact)
+        syncHeaderAnimation()
         show(headerPill, !compact)
         show(meterBox, !compact && !shared)
         show(compactStatus, compact)
@@ -1298,7 +1321,9 @@ class MainActivity : Activity() {
             setImageResource(R.drawable.character_welcome)
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "Your assistant greeting you among cherry blossoms"
-        }, LinearLayout.LayoutParams(-1, dp(if (shared) 200 else 270)))
+        }, LinearLayout.LayoutParams(-1, dp(if (shared) 200 else 270)).apply {
+            topMargin = dp(18)
+        })
         val copy = col().apply { setPadding(dp(14), dp(8), dp(14), dp(14)) }
         copy.addView(label(ChatUi.welcomeTitle(chat), 20f).apply { typeface = Typeface.SERIF; gravity = Gravity.CENTER })
         val words = when {
@@ -1954,10 +1979,15 @@ class MainActivity : Activity() {
                     .remove(ChatUi.chatKey("reading_offset", chat)).apply()
             }
             if (welcome == null) welcome = buildWelcome().also { messages.addView(it) }
+            shapeHeader()
             updateJump()
             return
         }
-        welcome?.let { messages.removeView(it); welcome = null }
+        if (welcome != null) {
+            welcome?.let { messages.removeView(it) }
+            welcome = null
+            shapeHeader()
+        }
         var newReplies = 0
         val newest = if (arriving) (count - 1 downTo rows.size).firstOrNull { data.getJSONObject(it).getString("from") == "agent" } else null
         for (i in rows.size until count) {
@@ -2636,11 +2666,12 @@ class MainActivity : Activity() {
         offlineSince = 0L
         batteryAsk = !settings.getBoolean(Battery.KEY_CARD_HIDDEN, false) && Battery.restricted(this)
         handler.post(tick)
+        syncHeaderAnimation()
     }
     @Deprecated("Back closes the search bar before it leaves the chat")
     override fun onBackPressed() {
         if (wheel != null) closeWheel() else if (searchBar.visibility == View.VISIBLE) closeSearch() else super.onBackPressed()
     }
-    override fun onPause() { ChatService.chatVisible = false; handler.removeCallbacks(tick); closeWheel(); finishTyping(); saveDraft(); saveReadingPosition(); super.onPause() }
+    override fun onPause() { ChatService.chatVisible = false; handler.removeCallbacks(tick); closeWheel(); finishTyping(); (headerArt.drawable as? android.graphics.drawable.AnimationDrawable)?.stop(); saveDraft(); saveReadingPosition(); super.onPause() }
     override fun onDestroy() { openList?.dismiss(); chatSheet?.dismiss(); thumbnails.shutdownNow(); super.onDestroy() }
 }
