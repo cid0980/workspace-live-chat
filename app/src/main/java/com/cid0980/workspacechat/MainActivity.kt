@@ -978,6 +978,8 @@ class MainActivity : Activity() {
         if (on == compact || isDestroyed) return
         compact = on
         shapeHeader()
+        // The one-line status is filled now, not at the next round.
+        if (ChatService.chatVisible) { handler.removeCallbacks(tick); handler.post(tick) }
         // Force the task bar to redraw without its step list (or with it again).
         val key = lastTaskKey
         lastTaskKey = ""
@@ -1836,10 +1838,10 @@ class MainActivity : Activity() {
             }
             ChatUi.Notice.STOPPED -> {
                 // She fell asleep, in the open on the page; the picture gives way while the keyboard is up.
-                val art = picture(R.drawable.character_offline, "Assistant asleep")
+                val art = picture(R.drawable.character_asleep, "Assistant asleep")
                 stoppedArt = art
                 show(art, !compact)
-                notice.addView(art, LinearLayout.LayoutParams(-1, dp(170)))
+                notice.addView(art, LinearLayout.LayoutParams(-1, dp(196)))
                 notice.addView(label("Your agent stopped early", 16f, c.ink, true).apply {
                     gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(4), 0, 0)
                 }, LinearLayout.LayoutParams(-1, -2))
