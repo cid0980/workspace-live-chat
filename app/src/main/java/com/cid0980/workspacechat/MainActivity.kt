@@ -2112,6 +2112,8 @@ class MainActivity : Activity() {
         }
         val list = PopupWindow(frame, -2, -2, true).apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); isOutsideTouchable = true
+            // Back and a tap outside still close it, and the keyboard stays where it is.
+            inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
         }
         list.setOnDismissListener { if (openList === list) openList = null }
         for (choice in choices) {

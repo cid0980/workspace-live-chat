@@ -14,6 +14,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.PopupWindow
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
@@ -841,6 +842,8 @@ class MainActivityTest {
 
         find(root) { it.contentDescription == "Attach a file or mark urgent" }!!.performClick()
         assertEquals(listOf("Attach files", "Saved prompts", "Mark the next message urgent"), listLines())
+        // The keyboard stays up behind the menu.
+        assertEquals(PopupWindow.INPUT_METHOD_NOT_NEEDED, shadowOf(RuntimeEnvironment.getApplication()).latestPopupWindow.inputMethodMode)
         pick("Mark the next message urgent")
         assertTrue(listLines().isEmpty())
         assertNotNull(text(root, "Urgent: the next message is marked urgent"))
