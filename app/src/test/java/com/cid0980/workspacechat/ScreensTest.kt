@@ -72,13 +72,14 @@ class ScreensTest {
         }
         click { it == "Attach a file or mark urgent" }
         shadowOf(app).latestPopupWindow!!.let { save(it.contentView, "$name-plus"); it.dismiss() }
+        click { it.contains(" is open.") }
+        save(ShadowDialog.getLatestDialog().window!!.decorView, "$name-sheet")
+        // Switching recreates the screen, so each other chat is opened on its own.
         for (index in 1..ChatUi.TOGETHER) {
-            click { it.contains(" is open.") }
-            val sheet = ShadowDialog.getLatestDialog().window!!.decorView
-            if (index == 1) save(sheet, "$name-sheet")
-            all(sheet, { it.tag == "chat-row" })[index].performClick()
+            val intent = android.content.Intent(app, MainActivity::class.java).putExtra(ChatService.EXTRA_CHAT, index)
+            val other = Robolectric.buildActivity(MainActivity::class.java, intent).setup().visible().get()
             idle()
-            save(decor, "$name-chat${index + 1}")
+            save(other.window.decorView, "$name-chat${index + 1}")
         }
     }
 
