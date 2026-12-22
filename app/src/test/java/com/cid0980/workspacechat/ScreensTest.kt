@@ -65,7 +65,9 @@ class ScreensTest {
         val name = if (night) "night" else "day"
         save(decor, "$name-chat1")
         fun click(description: (String) -> Boolean) {
-            all(decor, { it.isShown && description(it.contentDescription?.toString().orEmpty()) }).first().performClick()
+            val found = all(decor, { it.visibility == View.VISIBLE && description(it.contentDescription?.toString().orEmpty()) })
+            check(found.isNotEmpty()) { "nothing among " + all(decor, { it.contentDescription != null }).map { it.contentDescription } }
+            found.first().performClick()
             idle()
         }
         click { it == "Attach a file or mark urgent" }
