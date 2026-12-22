@@ -196,4 +196,32 @@ class ScreensTest {
             out(strip, "gust-$chat")
         }
     }
+
+    @Test fun found() {
+        app.getSharedPreferences("settings", 0).edit().putString(Look.KEY, Look.DAY).commit()
+        val now = System.currentTimeMillis()
+        Inbox(app, 0).add("user", "The header looks fine")
+        Inbox(app, 1).add("agent", "I moved the search into the header, and the menu beside it. Both have a round ground now, so they can be read over the art.")
+        Inbox(app, 3).add("user", "Please look at the header again, it is crowded on my phone")
+        Stars(app).toggle(Stars.Star(1, 1, true, "The release password hint is in the notes, under Keys.", now - 90_000_000))
+        Stars(app).toggle(Stars.Star(3, 1, false, "Please look at the header again, it is crowded on my phone", now))
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        val activity = controller.get(); idle()
+        val decor = activity.window.decorView
+        fun panel(name: String) { idle(); org.robolectric.shadows.ShadowDialog.getLatestDialog()?.window?.decorView?.let { save(it, name) } }
+        all(decor, { it.contentDescription?.toString() == "Search this chat" }).first().performClick()
+        (all(decor, { it is android.widget.EditText && it.hint == "Search the chat" }).first() as TextView).text = "header"
+        idle(); save(decor, "search")
+        all(decor, { it is TextView && it.text.toString().endsWith("in other chats") }).first().performClick()
+        panel("search-panel")
+        all(decor, { it.contentDescription?.toString() == "Close search" }).first().performClick()
+        all(decor, { it.contentDescription?.toString() == "Menu" }).first().performClick(); idle()
+        shadowOf(app).latestPopupWindow?.let { save(it.contentView, "menu2") ; all(it.contentView, { v -> v is TextView && v.text.toString() == "Starred messages" }).first().let { v -> (v.parent as View).performClick() } }
+        panel("stars")
+        activity.switchChat(1); idle(); save(decor, "switched")
+        all(decor, { it is TextView && it.text.toString().startsWith("I moved the search") }).first().performLongClick(); idle()
+        shadowOf(app).latestPopupWindow?.let { save(it.contentView, "hold") }
+        val settings = Robolectric.buildActivity(SettingsActivity::class.java).setup().visible().get(); idle(3000)
+        save(settings.window.decorView, "settings-living")
+    }
 }
