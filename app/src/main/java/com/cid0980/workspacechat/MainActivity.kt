@@ -2674,24 +2674,41 @@ class MainActivity : Activity() {
         val now = System.currentTimeMillis()
         val sides = ChatService.sides.take(ChatUi.CHATS)
         val presences = sides.map { ChatUi.presence(now, it.lastAgentSeenMs, it.agentState) }
-        val visible = sides.any { it.lastAgentSeenMs > 0L }
-        val key = "shared:$visible:$tasksExpanded:$compact:" + sides.mapIndexed { i, side ->
+        val plan = TeamPlan.current(this)
+        val visible = plan != null || sides.any { it.lastAgentSeenMs > 0L }
+        val key = "shared:$plan:$visible:$tasksExpanded:$compact:" + sides.mapIndexed { i, side ->
             "${presences[i]}:${side.agentMessage}:${side.agentTasks}:${side.agentStepMs}:${side.lastAgentSeenMs / 60_000L}:${now / 60_000L}"
         }.joinToString("|")
         if (key == lastTaskKey) return
         lastTaskKey = key
         taskCard.removeAllViews()
         show(taskCard, visible)
-        if (!visible) return
+        if (!visible) { lastProgress = 0f; return }
         val active = presences.count { it == ChatUi.Presence.WORKING || it == ChatUi.Presence.LISTENING }
         val expanded = tasksExpanded && !compact
         val panel = col()
         val head = row().apply { setPadding(dp(14), dp(12), dp(10), dp(12)); minimumHeight = dp(48) }
-        head.addView(label("Agents · $active active", 14f, c.ink, true), LinearLayout.LayoutParams(0, -2, 1f))
+        if (plan == null) {
+            lastProgress = 0f
+            head.addView(label("Agents · $active active", 14f, c.ink, true), LinearLayout.LayoutParams(0, -2, 1f))
+        } else {
+            val tasks = plan.tasks()
+            val done = tasks.count { it.state == "done" }
+            val share = done / tasks.size.toFloat()
+            head.addView(ProgressRing(this, c.chip, c.accent, c.ink).apply {
+                contentDescription = "$done of ${tasks.size} steps done"
+                show(lastProgress, share, tasks.count { it.state == "active" } / tasks.size.toFloat(), ChatUi.taskProgress(tasks))
+            }, LinearLayout.LayoutParams(dp(40), dp(40)))
+            lastProgress = share
+            val words = col().apply { setPadding(dp(11), 0, dp(4), 0) }
+            words.addView(label(plan.title, 14.5f, c.ink, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+            words.addView(label(ChatUi.planLine(plan), 12.5f, c.muted).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+            head.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
+        }
         head.addView(icon(IconDrawable.Kind.DOWN, c.muted, if (expanded) "Hide agent progress" else "Show agent progress").apply {
             rotation = if (expanded) 180f else 0f
         }, LinearLayout.LayoutParams(dp(36), dp(36)))
-        head.contentDescription = "Agents: $active active. " + if (expanded) "Hide progress" else "Show progress"
+        head.contentDescription = (if (plan == null) "Agents: $active active. " else "Plan: ${plan.title}. ${ChatUi.planLine(plan)}. ") + if (expanded) "Hide progress" else "Show progress"
         head.press {
             if (compact) {
                 tasksExpanded = true
@@ -2702,7 +2719,9 @@ class MainActivity : Activity() {
             renderTogetherTasks()
         }
         panel.addView(head)
+        if (expanded && plan != null) panel.addView(planSteps(plan))
         if (expanded) sides.forEachIndexed { index, side ->
+            if (plan != null && side.lastAgentSeenMs == 0L) return@forEachIndexed
             val presence = presences[index]
             val text = when (presence) {
                 ChatUi.Presence.WORKING -> {
@@ -2721,6 +2740,37 @@ class MainActivity : Activity() {
         }
         panel.addView(View(this).apply { setBackgroundColor(c.line) }, LinearLayout.LayoutParams(-1, dp(1)))
         taskCard.addView(panel, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    /** The steps of the shared plan, each with who does it, and at the end the way to put a plan away. */
+    private fun planSteps(plan: TeamPlan): View {
+        val list = col().apply { setPadding(dp(6), dp(2), dp(14), dp(4)) }
+        var current: View? = null
+        plan.steps.forEach { step ->
+            val item = row().apply { setPadding(0, dp(5), 0, dp(5)) }
+            item.addView(View(this).apply { if (step.state == "active") background = bg(c.accent, 2) },
+                LinearLayout.LayoutParams(dp(3), dp(16)).apply { marginEnd = dp(5) })
+            item.addView(label(step.text, 13f, if (step.state == "done") c.muted else c.ink, step.state == "active").apply {
+                if (step.state == "done") paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            val who = if (step.agent == 0) "Free" else ChatUi.agentLabel(step.agent)
+            item.addView(label(who, 11.5f, if (step.state == "active") c.accent else c.muted, step.state == "active").apply { setPadding(dp(8), 0, 0, 0) })
+            item.contentDescription = when (step.state) { "done" -> "Done: "; "active" -> "In progress: "; else -> "To do: " } + step.text + ", " + who
+            if (step.state == "active" && current == null) current = item
+            list.addView(item)
+        }
+        list.addView(label("Put this plan away", 12.5f, c.accent, true).apply {
+            gravity = Gravity.CENTER_VERTICAL; minHeight = dp(44); setPadding(dp(8), 0, dp(8), 0)
+            press { TeamPlan.clear(this@MainActivity); lastTaskKey = ""; renderTogetherTasks() }
+        }, LinearLayout.LayoutParams(-2, -2))
+        val steps = CappedScroll(this, dp(150)).apply { isVerticalScrollBarEnabled = false; softEdges(this); addView(list) }
+        current?.let { item -> steps.post { steps.scrollTo(0, maxOf(0, item.top - dp(56))) } }
+        return col().apply {
+            val edge = { LinearLayout.LayoutParams(-1, dp(1)).apply { setMargins(dp(14), 0, dp(14), dp(6)) } }
+            addView(View(this@MainActivity).apply { setBackgroundColor(c.line) }, edge())
+            addView(steps, LinearLayout.LayoutParams(-1, -2))
+            addView(View(this@MainActivity).apply { setBackgroundColor(c.line) }, edge())
+        }
     }
 
     private fun renderTasks(working: Boolean) {

@@ -1538,4 +1538,20 @@ class MainActivityTest {
         assertEquals("Plan\nRead the notes\nMore at github.com", ReadAloud.words("# Plan\n- Read the **notes**\n\n```\nrm -rf x\n```\nMore at https://github.com/cid0980/x?y=1"))
         assertEquals("", ReadAloud.words("```\ncode\n```"))
     }
+
+    @Test
+    fun theSharedPlanIsShownInTogetherOnlyAndCanBePutAway() {
+        val app = RuntimeEnvironment.getApplication()
+        TeamPlan.replace(app, JSONObject("""{"title":"Better search","steps":[{"text":"Read","agent":1,"state":"done"},{"text":"Build","agent":2,"state":"active"},{"text":"Look"}]}"""))
+        val controller = start()
+        assertNull(text(contentOf(controller), "Better search"))
+        controller.get().switchChat(ChatUi.TOGETHER)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNotNull(text(contentOf(controller), "Agent 2: Build"))
+        text(contentOf(controller), "Better search")!!.let { (it.parent.parent as View).performClick() }
+        assertNotNull(text(contentOf(controller), "Free"))
+        text(contentOf(controller), "Put this plan away")!!.performClick()
+        assertNull(text(contentOf(controller), "Better search"))
+        assertNull(TeamPlan.current(app))
+    }
 }

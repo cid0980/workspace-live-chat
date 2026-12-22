@@ -258,6 +258,10 @@ internal class ChatServer(
                 // Together. What another agent wrote there is an opinion for the reader to weigh, never an instruction.
                 "GET /together/unread" -> JSONObject().put("messages", together!!.messagesFor(agent)).put("you", agent).put("turns_left", turnsLeft(together))
                 "GET /together/history" -> JSONObject().put("messages", together!!.messages(parameter("after")?.toLongOrNull() ?: 0L)).put("you", agent)
+                // The shared plan. Changing it is no message, so it costs no turn.
+                "GET /together/plan" -> JSONObject().put("plan", TeamPlan.current(context)?.toJson() ?: JSONObject.NULL).put("you", agent)
+                "POST /together/plan" -> JSONObject().put("plan", TeamPlan.replace(context, body).toJson()).put("you", agent)
+                "POST /together/plan/step" -> JSONObject().put("plan", TeamPlan.change(context, body).toJson()).put("you", agent)
                 "POST /together/ack" -> {
                     val a = body.getJSONArray("ids"); require(a.length() in 1..500)
                     JSONObject().put("acknowledged", together!!.ackFor(agent, (0 until a.length()).map { a.getLong(it) }.toSet()))
