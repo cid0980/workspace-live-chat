@@ -175,6 +175,22 @@ class MainActivityTest {
     }
 
     @Test
+    fun anAgentVideoMessageOffersAFullScreenControl() {
+        val app = RuntimeEnvironment.getApplication()
+        val stored = AttachmentStore(app).saveBytes("clip.mp4", "video/mp4", byteArrayOf(1, 2, 3), agent = 1)
+        inbox.add("agent", "Video: clip.mp4", media = JSONObject()
+            .put("id", stored.getLong("id")).put("name", "clip.mp4").put("size", 3)
+            .put("mime", "video/mp4").put("kind", "video").put("caption", ""))
+
+        val controller = start()
+        val root = contentOf(controller)
+
+        assertNotNull(find(root) { it.contentDescription == "Open video full screen" })
+        assertNotNull(text(root, "Video · clip.mp4"))
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     fun theDropDownAtTheTopLeadsToChat2WithItsOwnMessagesAndItsOwnDraft() {
         val app = RuntimeEnvironment.getApplication()
         val prefs = app.getSharedPreferences("settings", 0)

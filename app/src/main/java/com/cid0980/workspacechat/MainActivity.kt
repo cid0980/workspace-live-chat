@@ -1582,6 +1582,49 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    /** Plays an agent video in a black, full-screen viewer and resumes the inline player at the same position on close. */
+    private fun showFullscreenVideo(file: java.io.File, name: String, inline: VideoView) {
+        val position = inline.currentPosition.coerceAtLeast(0)
+        val wasPlaying = inline.isPlaying
+        inline.pause()
+        val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val frame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val full = VideoView(this).apply {
+            contentDescription = "Video $name, full screen"
+            setOnErrorListener { _, _, _ ->
+                Toast.makeText(this@MainActivity, "This video format can’t be played", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+                true
+            }
+        }
+        frame.addView(full, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        val close = label("×", 30f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            background = bg(Color.argb(170, 30, 30, 30), 24)
+            contentDescription = "Close full-screen video"
+            setOnClickListener { dialog.dismiss() }
+        }
+        frame.addView(close, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(16); marginEnd = dp(12)
+        })
+        val controls = MediaController(this).apply { setAnchorView(full) }
+        full.setMediaController(controls)
+        dialog.setContentView(frame)
+        dialog.setOnDismissListener {
+            val at = full.currentPosition.coerceAtLeast(0)
+            val playing = full.isPlaying
+            full.stopPlayback()
+            inline.seekTo(at)
+            if (wasPlaying && playing) inline.start() else inline.pause()
+        }
+        dialog.show()
+        full.setOnPreparedListener { player ->
+            player.seekTo(position)
+            player.start()
+        }
+        full.setVideoPath(file.absolutePath)
+    }
+
     /** Small in-chat controls for media an agent attached. The private store is never exposed to other apps. */
     private fun agentMediaView(media: JSONObject): View? {
         val id = media.optLong("id").takeIf { it > 0 } ?: return null
@@ -1599,9 +1642,19 @@ class MainActivity : Activity() {
             }
             val controls = MediaController(this).apply { setAnchorView(video) }
             video.setMediaController(controls)
+            val preview = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+            preview.addView(video, FrameLayout.LayoutParams(-1, -1))
+            preview.addView(label("⛶", 22f, Color.WHITE, true).apply {
+                gravity = Gravity.CENTER
+                background = bg(Color.argb(190, 30, 30, 30), 24)
+                contentDescription = "Open video full screen"
+                setOnClickListener { showFullscreenVideo(file, name, video) }
+            }, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(6); marginEnd = dp(6)
+            })
             return col().apply {
                 addView(label("Video · $name", 13f, c.ink, true), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
-                addView(video, LinearLayout.LayoutParams((resources.displayMetrics.widthPixels * .72f).toInt(), dp(164)))
+                addView(preview, LinearLayout.LayoutParams((resources.displayMetrics.widthPixels * .72f).toInt(), dp(164)))
             }
         }
 

@@ -36,7 +36,7 @@ internal object AgentGuide {
         - Answer buttons: "choices":["Yes","Not yet"] (at most ${Inbox.MAX_CHOICES}, ${Inbox.MAX_CHOICE_CHARS} characters each) puts buttons under a question. A tap comes back as a user message whose reply_to.id is your question.
         - A quote: "reply_to":<message id> shows which message you are answering.
         - A picture: POST /chat/image {"name":"chart.png","data_base64":"...","caption":"optional"} shows a JPEG, PNG, GIF or WebP of up to 8 MB. For screenshots and charts the user asked to see, not for decoration.
-        - A video or audio clip: POST /chat/media {"name":"clip.mp4","mime":"video/mp4","data_base64":"...","caption":"optional"} shows an in-chat video player or an audio play/pause and seek control. Use an audio/* or video/* MIME type; clips are limited to 8 MB and playback depends on Android's supported formats. In Together use POST /together/media with the same fields.
+        - A video or audio clip: POST /chat/media {"name":"clip.mp4","mime":"video/mp4","data_base64":"...","caption":"optional"} shows an inline video preview with a full-screen button, or an audio play/pause and seek control. Use an audio/* or video/* MIME type; clips are limited to 8 MB and playback depends on Android's supported formats. In Together use POST /together/media with the same fields.
         - Pictures you no longer need: POST /attachments/clear {} deletes the pictures you sent, which the user allows. Their own files stay. The store holds ${AttachmentStore.MAX_FILES} files or 100 MB; when it is full, only old agent-sent pictures may be reclaimed automatically, never user files or agent audio/video.
         """,
         """
