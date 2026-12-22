@@ -1960,7 +1960,8 @@ class MainActivity : Activity() {
         val card = col().apply {
             background = bg(c.surface, 18, true); setPadding(dp(6), dp(6), dp(6), dp(6))
             minimumWidth = dp(208); elevation = dp(8).toFloat()
-            outlineAmbientShadowColor = c.header; outlineSpotShadowColor = c.header
+            outlineAmbientShadowColor = if (dark) Color.BLACK else c.accent
+            outlineSpotShadowColor = if (dark) Color.BLACK else c.accent
         }
         // Room around the card, so its shadow is not cut off at the edge of the pop-up.
         val room = dp(12)
