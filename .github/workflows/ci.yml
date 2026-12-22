@@ -64,6 +64,15 @@ jobs:
           fi
           exit "$result"
 
+      - name: Upload screen renders
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: screens
+          path: app/build/screens
+          retention-days: 1
+          if-no-files-found: ignore
+
       - name: Upload debug APK for device testing
         if: success() && github.event_name != 'pull_request'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
