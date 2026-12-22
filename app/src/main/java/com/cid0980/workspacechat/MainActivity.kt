@@ -153,7 +153,6 @@ class MainActivity : Activity() {
     private var touched = false
     private lateinit var messages: LinearLayout
     private lateinit var content: LinearLayout
-    private lateinit var mainRoot: View
     private var switchingChat = false
     private lateinit var typingRow: LinearLayout
     private lateinit var scroll: ScrollView
@@ -358,11 +357,12 @@ class MainActivity : Activity() {
             .getLong(ChatUi.chatKey("reading_anchor", chat), 0L) > 0L
         if (restoreReadingPosition) stickToBottom = false
         tasksExpanded = getSharedPreferences("settings", MODE_PRIVATE).getBoolean("steps_open", false)
+        // Match the window behind the slide animation to the current palette; Theme.Material.Light otherwise flashes white in dark mode.
+        window.setBackgroundDrawable(ColorDrawable(c.canvas))
         window.navigationBarColor = Color.BLACK
         val root = col().apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(c.canvas, c.canvasEnd))
         }
-        mainRoot = root
         val enterDirection = chatSlideDirection
         chatSlideDirection = 0
         if (enterDirection != 0) {
@@ -468,25 +468,16 @@ class MainActivity : Activity() {
         chatAsked(intent)?.let { switchChat(it) }
     }
 
-    /** Puts another chat on screen. What was typed stays with the chat it was typed in. */
+    /** Puts another chat on screen. Keep the old chat visible while the next screen is built. */
     internal fun switchChat(to: Int) {
         if (to == chat || isDestroyed || switchingChat) return
         switchingChat = true
         saveDraft()
         saveReadingPosition()
-        val direction = if (to > chat) 1 else -1
-        mainRoot.animate().cancel()
-        mainRoot.animate()
-            .translationX(-dp(36).toFloat() * direction)
-            .alpha(0.92f)
-            .setDuration(110L)
-            .withEndAction {
-                if (isDestroyed || isFinishing) return@withEndAction
-                chatSlideDirection = direction
-                ChatService.showChat(this, to)
-                recreate()
-            }
-            .start()
+        chatSlideDirection = if (to > chat) 1 else -1
+        ChatService.showChat(this, to)
+        // The incoming screen slides in after it is ready; moving the old one away first left a blank pause.
+        recreate()
     }
 
     /**

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.text.Spanned
 import android.text.style.StyleSpan
@@ -157,6 +158,18 @@ class MainActivityTest {
 
     private fun contentOf(controller: ActivityController<MainActivity>): ViewGroup = controller.get().findViewById(android.R.id.content)
     private fun described(root: View, words: String) = find(root) { it.contentDescription?.toString() == words }
+
+    @Test
+    fun darkChatSetsDarkWindowBackgroundForTheSwipeTransition() {
+        val app = RuntimeEnvironment.getApplication()
+        app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString(Look.KEY, Look.NIGHT).commit()
+
+        val controller = start()
+        val background = controller.get().window.decorView.background as ColorDrawable
+
+        assertEquals(Palette(dark = true).canvas, background.color)
+        controller.pause().stop().destroy()
+    }
 
     @Test
     fun anAgentAudioMessageShowsAnInChatPlayer() {

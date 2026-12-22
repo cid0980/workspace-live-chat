@@ -29,6 +29,8 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.VideoView
 import kotlin.math.abs
 
 // Small drawn pieces of the chat screen. Every icon is a shape, so nothing depends on a font glyph.
@@ -395,6 +397,7 @@ internal class SwipeRow(context: Context, color: Int, strokePx: Float) : LinearL
     private var downX = 0f; private var downY = 0f
     private var dragging = false
     private var armed = false
+    private var controlTouch = false
     private var shift = 0f
 
     init { orientation = HORIZONTAL; setWillNotDraw(false) }
@@ -405,9 +408,26 @@ internal class SwipeRow(context: Context, color: Int, strokePx: Float) : LinearL
         invalidate()
     }
 
+    private fun mediaControlAt(x: Float, y: Float): Boolean {
+        fun walk(view: View, vx: Float, vy: Float): Boolean {
+            if (vx < 0 || vy < 0 || vx >= view.width || vy >= view.height) return false
+            if (view is SeekBar || view is VideoView) return true
+            if (view is ViewGroup) {
+                val px = vx + view.scrollX
+                val py = vy + view.scrollY
+                for (i in 0 until view.childCount) {
+                    val child = view.getChildAt(i)
+                    if (child.visibility != View.GONE && walk(child, px - child.left, py - child.top)) return true
+                }
+            }
+            return false
+        }
+        return walk(this, x, y)
+    }
+
     private fun startsDrag(event: MotionEvent): Boolean {
         val dx = event.x - downX; val dy = event.y - downY
-        if (onSwipe == null || dragging || dx <= slop * 1.5f || dx <= 2 * kotlin.math.abs(dy)) return false
+        if (onSwipe == null || dragging || controlTouch || dx <= slop * 1.5f || dx <= 2 * kotlin.math.abs(dy)) return false
         dragging = true
         parent?.requestDisallowInterceptTouchEvent(true)
         return true
@@ -415,7 +435,10 @@ internal class SwipeRow(context: Context, color: Int, strokePx: Float) : LinearL
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; dragging = false; armed = false }
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x; downY = event.y; dragging = false; armed = false
+                controlTouch = mediaControlAt(event.x, event.y)
+            }
             MotionEvent.ACTION_MOVE -> startsDrag(event)
         }
         return dragging
@@ -486,11 +509,13 @@ internal class ChatSwipe(
 
     /** Whether a message line or a code box sits under the touch, so each keeps the gesture it already had. */
     private fun claimersAt(x: Float, y: Float): BooleanArray {
-        val found = booleanArrayOf(false, false)
+        val found = booleanArrayOf(false, false, false)
         fun walk(view: View, vx: Float, vy: Float) {
             if (vx < 0 || vy < 0 || vx >= view.width || vy >= view.height) return
             if (view is SwipeRow) found[0] = true
             if (view is HorizontalScrollView) found[1] = true
+            // Sliders and video surfaces own both horizontal directions; do not turn their scrubbing into paging or replies.
+            if (view is SeekBar || view is VideoView) found[2] = true
             if (view is ViewGroup) {
                 val px = vx + view.scrollX
                 val py = vy + view.scrollY
@@ -518,8 +543,8 @@ internal class ChatSwipe(
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x; downY = event.y; armed = 0
                 val found = claimersAt(event.x, event.y)
-                allowNext = !found[1]
-                allowPrevious = !found[0] || event.x <= edge
+                allowNext = !found[1] && !found[2]
+                allowPrevious = (!found[0] || event.x <= edge) && !found[2]
             }
             MotionEvent.ACTION_MOVE -> if (armed == 0) {
                 armed = side(event)
