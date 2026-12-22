@@ -1,7 +1,6 @@
 package com.cid0980.workspacechat
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.Dialog
 import android.os.Bundle
 import android.content.*
@@ -47,12 +46,12 @@ internal fun bannerForChat(chat: Int): Int = when (chat) {
     else -> R.drawable.character_banner
 }
 
-/** Each chat keeps its own character, all with the same small looping header motion. */
-internal fun headerMotionForChat(chat: Int): Int = when (chat) {
-    0 -> R.drawable.header_chat1_motion
-    1 -> R.drawable.header_chat2_motion
-    2 -> R.drawable.header_chat3_motion
-    else -> R.drawable.header_together_motion
+/** The same character's closed eyes, laid over the header picture when she blinks. */
+internal fun blinkForChat(chat: Int): Int = when (chat) {
+    0 -> R.drawable.character_header_chat1_blink
+    1 -> R.drawable.character_header_chat2_blink
+    2 -> R.drawable.character_header_chat3_blink
+    else -> R.drawable.character_banner_blink
 }
 
 /** The picture in the list of chats follows the same chat identity. */
@@ -72,6 +71,12 @@ class MainActivity : Activity() {
     private enum class Style { AGENT, USER, CARD }
 
     private companion object {
+        /** A chat opens with this many messages; the older ones follow in groups, after the page has slid in. */
+        const val FIRST_ROWS = 30
+        const val EARLIER_ROWS = 12
+        const val EARLIER_START_MS = 260L
+        const val EARLIER_STEP_MS = 16L
+        const val SCROLL_REST_MS = 150L
         /** Files taken from one visit to the picker; the rest can be chosen again. */
         const val MAX_ATTACH_AT_ONCE = 10
         /** Direction for the incoming chat during a screen recreation. */
@@ -134,8 +139,8 @@ class MainActivity : Activity() {
         get() = field ?: PhoneStorage(applicationContext).also { field = it }
     private lateinit var header: LinearLayout
     private lateinit var headerUnder: LinearLayout
-    private lateinit var headerArt: ImageView
-        private set
+    private lateinit var headerArt: LivingPortrait
+    private var resumed = false
     private lateinit var headerPill: LinearLayout
     private lateinit var compactStatus: TextView
     private lateinit var compactChip: TextView
@@ -182,6 +187,12 @@ class MainActivity : Activity() {
     private lateinit var searchCount: TextView
     private lateinit var sendButton: ImageView
     private val rows = ArrayList<Row>()
+    /** Older messages of this chat are not on the page yet; [addEarlier] puts them there a few at a time. */
+    private var earlierLeft = false
+    /** Older messages were added and the list still has to be moved by their height, before the next frame is drawn. */
+    private var earlierPlacing = false
+    /** When the list last moved, so older messages are not put above it in the middle of a fling. */
+    private var lastScrollMs = 0L
     private val openedReplies = HashSet<Long>()
     private var welcome: View? = null
     private var lastTaskKey = ""
@@ -267,6 +278,11 @@ class MainActivity : Activity() {
         while (bounds.outWidth / (sample * 2) >= wantedPx) sample *= 2
         return BitmapFactory.decodeResource(resources, resource, BitmapFactory.Options().apply { inSampleSize = sample })
     }
+    /** A bitmap as it is in the app, not enlarged for the screen's density. */
+    private fun sameSize() = BitmapFactory.Options().apply { inScaled = false }
+    /** The width a picture has in the app, whatever size it was decoded at. */
+    private fun artWidth(resource: Int): Int =
+        sameSize().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeResource(resources, resource, it) }.outWidth
     /** Bubbles are fully rounded; the last one of a group gets a small corner pointing at its sender. */
     private fun bubbleShape(style: Style, tail: Boolean) = GradientDrawable().apply {
         val round = dp(19).toFloat()
@@ -421,6 +437,7 @@ class MainActivity : Activity() {
         // Follow the newest message when content grows or the keyboard resizes the list,
         // unless the reader has scrolled away to read older messages.
         scroll.setOnScrollChangeListener { _, _, _, _, _ ->
+            lastScrollMs = android.os.SystemClock.uptimeMillis()
             val atEnd = content.height - scroll.height - scroll.scrollY <= dp(24)
             if (atEnd) gliding = false
             stickToBottom = atEnd || gliding
@@ -714,16 +731,16 @@ class MainActivity : Activity() {
         state.addView(meterBox, LinearLayout.LayoutParams(-2, -2))
         headerUnder.addView(state, LinearLayout.LayoutParams(0, -2, 1f).apply { topMargin = dp(2); marginEnd = dp(6) })
 
-        headerArt = ImageView(this).apply {
-            setImageResource(headerMotionForChat(chat))
+        val art = decode(bannerForChat(chat), dp(128))
+        headerArt = LivingPortrait(this, art, BitmapFactory.decodeResource(resources, blinkForChat(chat), sameSize()),
+            Living.forChat(chat), artWidth(bannerForChat(chat))).apply {
+            // Room for the motion, so nothing is cut at the edges.
+            setPadding(dp(4), dp(2), dp(4), 0)
             tag = "header-art"
-            scaleType = ImageView.ScaleType.FIT_END
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(v: View) { syncHeaderAnimation() }
-                override fun onViewDetachedFromWindow(v: View) {
-                    (drawable as? android.graphics.drawable.AnimationDrawable)?.stop()
-                }
+                override fun onViewDetachedFromWindow(v: View) = Unit
             })
         }
         headerUnder.addView(headerArt, LinearLayout.LayoutParams(dp(132), dp(128)))
@@ -734,12 +751,12 @@ class MainActivity : Activity() {
         return header
     }
 
+    /** She moves while she can be seen, and rests while the screen, the header or the phone's animations are off. */
     private fun syncHeaderAnimation() {
         if (!::headerArt.isInitialized) return
-        val animation = headerArt.drawable as? android.graphics.drawable.AnimationDrawable ?: return
-        if (!compact && headerUnder.visibility == View.VISIBLE && headerArt.visibility == View.VISIBLE &&
-            window.decorView.windowVisibility == View.VISIBLE) animation.start()
-        else animation.stop()
+        headerArt.moving = resumed && !compact && headerUnder.visibility == View.VISIBLE && headerArt.visibility == View.VISIBLE &&
+            headerArt.isAttachedToWindow && android.provider.Settings.Global.getFloat(
+                contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
     }
 
     /** While the keyboard is open the top is one row; the count stays in it. */
@@ -1220,6 +1237,11 @@ class MainActivity : Activity() {
     /** Scrolls to a message that is still in the chat and blinks it once. */
     private fun jumpTo(id: Long) {
         val row = rows.firstOrNull { it.id == id }
+        if (row == null && earlierLeft) {
+            buildEarlier(Int.MAX_VALUE)
+            // Where the message stands is known once the older ones are laid out.
+            if (!earlierLeft) { scroll.post { jumpTo(id) }; return }
+        }
         if (row == null) { Toast.makeText(this, "That message is no longer in the chat", Toast.LENGTH_SHORT).show(); return }
         stickToBottom = false
         scroll.smoothScrollTo(0, maxOf(0, messages.top + row.container.top - dp(12)))
@@ -1941,12 +1963,12 @@ class MainActivity : Activity() {
     }
 
     private fun render(inbox: Inbox) {
-        val data = inbox.messages()
-        val count = data.length()
+        val all = inbox.messages()
+        val ids = (0 until all.length()).map { all.getJSONObject(it).getLong("id") }
         // This is a phone-viewed cursor, not the agent's acknowledgement of your messages.
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
         val cursorKey = ChatUi.chatKey("caught_up_reply", chat)
-        val replyIds = (0 until count).map { data.getJSONObject(it) }
+        val replyIds = (0 until all.length()).map { all.getJSONObject(it) }
             .filter { it.optString("from") == "agent" }.map { it.optLong("id") }
         newestReply = replyIds.maxOrNull() ?: 0L
         // On upgrade, older history is not classified as unread.
@@ -1957,12 +1979,19 @@ class MainActivity : Activity() {
         firstNewReply = replyIds.firstOrNull { it > cursor } ?: 0L
         show(unreadNav, shared && firstNewReply != 0L)
         // A full chat lets go of its oldest message for each new one. Its row goes; the others stay as they are.
-        if (count > 0 && rows.isNotEmpty()) {
-            val first = data.getJSONObject(0).getLong("id")
-            repeat(rows.indexOfFirst { it.id == first }.coerceAtLeast(0)) { messages.removeView(rows.removeAt(0).container) }
-        }
+        val shown = rows.isNotEmpty()
+        val kept = ids.toHashSet()
+        while (rows.isNotEmpty() && rows[0].id !in kept) messages.removeView(rows.removeAt(0).container)
+        val replaced = shown && rows.isEmpty()
+        // A chat opens with its newest messages; the older ones follow in small groups, so opening it does not wait for them.
+        val base = if (rows.isNotEmpty()) ids.indexOf(rows[0].id) else ReadingPosition.firstShown(
+            ids, FIRST_ROWS, if (restoreReadingPosition) prefs.getLong(ChatUi.chatKey("reading_anchor", chat), 0L) else 0L,
+        )
+        earlierLeft = base > 0
+        val data = org.json.JSONArray().apply { for (i in base until all.length()) put(all.getJSONObject(i)) }
+        val count = data.length()
         // Normal updates only append or change read state. Anything else (a message edited or taken out) rebuilds.
-        val appendOnly = rows.size <= count && rows.indices.all {
+        val appendOnly = !replaced && rows.size <= count && rows.indices.all {
             val m = data.getJSONObject(it)
             rows[it].id == m.getLong("id") && rows[it].editedMs == m.optLong("edited_ms")
         }
@@ -2006,8 +2035,8 @@ class MainActivity : Activity() {
             rows[i].readBy = m.optJSONArray("read_by")?.let { list -> (0 until list.length()).map { list.getInt(it) }.sorted() } ?: emptyList()
         }
         // "Reply on the way" looks at your newest message: when it was read and whether an answer followed.
-        for (i in count - 1 downTo 0) {
-            val m = data.getJSONObject(i)
+        for (i in all.length() - 1 downTo 0) {
+            val m = all.getJSONObject(i)
             if (m.getString("from") == "agent") { agentRepliedSince = true; continue }
             if (m.optBoolean("acknowledged")) lastUserAckMs = m.optLong("ack_ms")
             break
@@ -2017,6 +2046,51 @@ class MainActivity : Activity() {
         if (!stickToBottom) unseenReplies += newReplies
         updateJump()
         if (searchBar.visibility == View.VISIBLE) runSearch(keepPlace = true)
+        scheduleEarlier()
+    }
+
+    private fun scheduleEarlier(delayMs: Long = EARLIER_START_MS) {
+        handler.removeCallbacks(addEarlier)
+        if (earlierLeft) handler.postDelayed(addEarlier, delayMs)
+    }
+
+    private val addEarlier: Runnable = Runnable {
+        val still = android.os.SystemClock.uptimeMillis() - lastScrollMs >= SCROLL_REST_MS
+        if (still && !restoreReadingPosition) { buildEarlier(EARLIER_ROWS); scheduleEarlier(EARLIER_STEP_MS) }
+        else scheduleEarlier(SCROLL_REST_MS)
+    }
+
+    /** Puts up to [most] older messages above the ones on the page. What is being read stays where it is. */
+    private fun buildEarlier(most: Int) {
+        if (!earlierLeft || rows.isEmpty()) return
+        val all = ChatService.sharedInbox(this, chat).messages()
+        val base = (0 until all.length()).firstOrNull { all.getJSONObject(it).getLong("id") == rows[0].id } ?: return
+        val from = if (most >= base) 0 else base - most
+        val anchor = rows[0].container
+        val before = anchor.bottom
+        for (i in from until base) {
+            val m = all.getJSONObject(i)
+            val row = buildRow(m)
+            row.readBy = m.optJSONArray("read_by")?.let { list -> (0 until list.length()).map { list.getInt(it) }.sorted() } ?: emptyList()
+            rows.add(i - from, row)
+            messages.addView(row.container, i - from, LinearLayout.LayoutParams(-1, -2))
+        }
+        earlierLeft = from > 0
+        refreshRows()
+        // The list moves by what was added before it is drawn, so nothing jumps on the screen.
+        // A group added before that frame is measured by the same step.
+        if (earlierPlacing) return
+        earlierPlacing = true
+        scroll.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (scroll.viewTreeObserver.isAlive) scroll.viewTreeObserver.removeOnPreDrawListener(this)
+                earlierPlacing = false
+                val rested = lastScrollMs
+                if (stickToBottom) scrollToEnd() else scroll.scrollBy(0, anchor.bottom - before)
+                lastScrollMs = rested
+                return true
+            }
+        })
     }
 
     /** The card above the typing box: the bridge got a new address, the bridge is offline, or nobody is listening. */
@@ -2230,6 +2304,8 @@ class MainActivity : Activity() {
     }
 
     private fun openSearch() {
+        // Search looks through the whole chat, so the older messages have to be there.
+        buildEarlier(Int.MAX_VALUE)
         show(searchBar, true)
         showKeyboard(searchInput)
     }
@@ -2667,7 +2743,20 @@ class MainActivity : Activity() {
         offlineSince = 0L
         batteryAsk = !settings.getBoolean(Battery.KEY_CARD_HIDDEN, false) && Battery.restricted(this)
         handler.post(tick)
+        resumed = true
         syncHeaderAnimation()
+        scheduleEarlier()
+    }
+    /** Back on the chat itself asks first, in the app's own look. Only Exit closes the screen; the bridge keeps running. */
+    private fun askToLeave() {
+        val (dialog, card) = promptPanel("Leave the app?")
+        val words = if (ChatService.state == "Stopped") "The bridge is stopped." else "The bridge keeps running, so your agents can still write to you."
+        card.addView(label(words, 14f, c.muted).apply { setLineSpacing(0f, 1.15f); setPadding(0, dp(8), 0, dp(16)) })
+        val buttons = row()
+        buttons.addView(promptButton("Stay") { dialog.dismiss() }, LinearLayout.LayoutParams(0, -2, 1f))
+        buttons.addView(promptButton("Exit", primary = true) { dialog.dismiss(); finish() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        card.addView(buttons)
+        showPromptPanel(dialog, card)
     }
     @Deprecated("Back closes transient UI before asking to leave the chat")
     override fun onBackPressed() {
@@ -2676,14 +2765,9 @@ class MainActivity : Activity() {
         } else if (searchBar.visibility == View.VISIBLE) {
             closeSearch()
         } else {
-            AlertDialog.Builder(this)
-                .setTitle("Leave this chat?")
-                .setMessage("Are you sure you want to leave this chat?")
-                .setNegativeButton("Stay", null)
-                .setPositiveButton("Exit") { _, _ -> finish() }
-                .show()
+            askToLeave()
         }
     }
-    override fun onPause() { ChatService.chatVisible = false; handler.removeCallbacks(tick); closeWheel(); finishTyping(); (headerArt.drawable as? android.graphics.drawable.AnimationDrawable)?.stop(); saveDraft(); saveReadingPosition(); super.onPause() }
+    override fun onPause() { ChatService.chatVisible = false; handler.removeCallbacks(tick); closeWheel(); finishTyping(); resumed = false; syncHeaderAnimation(); handler.removeCallbacks(addEarlier); saveDraft(); saveReadingPosition(); super.onPause() }
     override fun onDestroy() { openList?.dismiss(); chatSheet?.dismiss(); thumbnails.shutdownNow(); super.onDestroy() }
 }

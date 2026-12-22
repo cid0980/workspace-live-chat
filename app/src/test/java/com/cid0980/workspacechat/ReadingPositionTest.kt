@@ -18,4 +18,14 @@ class ReadingPositionTest {
         assertEquals(19, ReadingPosition.clampOffset(50, 20))
         assertEquals(0, ReadingPosition.clampOffset(5, 0))
     }
+
+    @Test fun aChatOpensAtItsNewestMessagesUnlessYouStoppedAtAnOlderOne() {
+        val many = (1L..100L).toList()
+        assertEquals(70, ReadingPosition.firstShown(many, 30, 0L))
+        assertEquals(0, ReadingPosition.firstShown(many.take(20), 30, 0L))
+        assertEquals(0, ReadingPosition.firstShown(emptyList(), 30, 7L))
+        assertEquals(70, ReadingPosition.firstShown(many, 30, 95L))
+        assertEquals(34, ReadingPosition.firstShown(many, 30, 40L))
+        assertEquals(0, ReadingPosition.firstShown(many, 30, 2L))
+    }
 }

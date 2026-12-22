@@ -305,19 +305,17 @@ class MainActivityTest {
         @Suppress("DEPRECATION")
         activity.onBackPressed()
 
-        val dialog = ShadowDialog.getLatestDialog() as android.app.AlertDialog
+        val dialog = ShadowDialog.getLatestDialog()
         assertTrue(dialog.isShowing)
-        assertEquals("Are you sure you want to leave this chat?", dialog.findViewById<TextView>(android.R.id.message).text.toString())
-        assertEquals("Stay", dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).text.toString())
-        assertEquals("Exit", dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).text.toString())
-        dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
+        assertNotNull(text(dialog.window!!.decorView, "Leave the app?"))
+        text(dialog.window!!.decorView, "Stay")!!.performClick()
         shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(dialog.isShowing)
         assertFalse(activity.isFinishing)
 
         @Suppress("DEPRECATION")
         activity.onBackPressed()
-        val secondDialog = ShadowDialog.getLatestDialog() as android.app.AlertDialog
-        secondDialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        text(ShadowDialog.getLatestDialog().window!!.decorView, "Exit")!!.performClick()
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(activity.isFinishing)
     }
@@ -436,12 +434,50 @@ class MainActivityTest {
     }
 
     @Test
-    fun headerCharacterIsARealEightFrameLoop() {
+    fun theHeaderCharacterMovesOnlyWhileTheChatIsOnScreen() {
+        val controller = start()
+        val art = find(contentOf(controller)) { it.tag == "header-art" } as LivingPortrait
+        inbox.add("agent", "Now there is a header.")
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        assertTrue(art.moving)
+        controller.pause()
+        assertFalse(art.moving)
+    }
+
+    @Test
+    fun aLongChatOpensWithItsNewestMessagesAndTheOlderOnesFollow() {
+        repeat(100) { inbox.add("agent", "Reply number $it.") }
         val root = open()
-        val art = find(root) { it.tag == "header-art" } as android.widget.ImageView
-        val loop = art.drawable as android.graphics.drawable.AnimationDrawable
-        assertEquals(8, loop.numberOfFrames)
-        assertFalse(loop.isOneShot)
+        assertNotNull(text(root, "Reply number 99."))
+        assertNotNull(text(root, "Reply number 70."))
+        assertNull(text(root, "Reply number 69."))
+
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(5))
+
+        val shown = texts(root).filter { it.startsWith("Reply number ") }
+        assertEquals((0 until 100).map { "Reply number $it." }, shown)
+    }
+
+    @Test
+    fun searchFindsAMessageThatWasNotOnThePageYet() {
+        inbox.add("agent", "The lighthouse is the oldest one.")
+        repeat(60) { inbox.add("agent", "Reply number $it.") }
+        val root = open()
+        assertNull(text(root, "The lighthouse is the oldest one."))
+        openSearch(root).setText("lighthouse")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNotNull(text(root, "The lighthouse is the oldest one."))
+        assertNotNull(text(root, ChatUi.searchCount(0, 1)))
+    }
+
+    @Test
+    fun aReplyThatArrivesBeforeTheOlderMessagesAreThereKeepsTheOrder() {
+        repeat(80) { inbox.add("agent", "Reply number $it.") }
+        val root = open()
+        inbox.add("user", "And one from me.")
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(6))
+        val shown = texts(root).filter { it.startsWith("Reply number ") || it == "And one from me." }
+        assertEquals((0 until 80).map { "Reply number $it." } + "And one from me.", shown)
     }
 
     @Test
@@ -517,10 +553,7 @@ class MainActivityTest {
         assertEquals(R.drawable.character_header_chat2, bannerForChat(1))
         assertEquals(R.drawable.character_header_chat3, bannerForChat(2))
         assertEquals(R.drawable.character_banner, bannerForChat(ChatUi.TOGETHER))
-        assertEquals(R.drawable.header_chat1_motion, headerMotionForChat(0))
-        assertEquals(R.drawable.header_chat2_motion, headerMotionForChat(1))
-        assertEquals(R.drawable.header_chat3_motion, headerMotionForChat(2))
-        assertEquals(R.drawable.header_together_motion, headerMotionForChat(ChatUi.TOGETHER))
+        assertEquals(4, (0..ChatUi.TOGETHER).map(::blinkForChat).toSet().size)
         assertEquals(R.drawable.character_avatar_chat1, headerPortraitForChat(0))
         assertEquals(R.drawable.character_avatar_chat2, headerPortraitForChat(1))
         assertEquals(R.drawable.character_avatar_chat3, headerPortraitForChat(2))
