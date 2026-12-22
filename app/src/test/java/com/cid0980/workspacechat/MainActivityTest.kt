@@ -839,6 +839,14 @@ class MainActivityTest {
 
         find(root) { it.contentDescription == "Menu" }!!.performClick()
         assertEquals(listOf("Settings", "Dark mode"), listLines())
+        // The menu is only as wide as what is in it.
+        val menu = shadowOf(RuntimeEnvironment.getApplication()).latestPopupWindow!!.contentView
+        menu.measure(
+            View.MeasureSpec.makeMeasureSpec(menu.resources.displayMetrics.widthPixels, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(menu.resources.displayMetrics.heightPixels, View.MeasureSpec.AT_MOST),
+        )
+        val widest = 260 * menu.resources.displayMetrics.density
+        assertTrue("menu is ${menu.measuredWidth} px wide", menu.measuredWidth <= widest)
 
         find(root) { it.contentDescription == "Attach a file or mark urgent" }!!.performClick()
         assertEquals(listOf("Attach files", "Saved prompts", "Mark the next message urgent"), listLines())

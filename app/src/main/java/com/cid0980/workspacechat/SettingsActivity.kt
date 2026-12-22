@@ -165,8 +165,8 @@ class SettingsActivity : Activity() {
         parent.addView(box, LinearLayout.LayoutParams(-1, -2))
         return Line(box, head, sub, slot)
     }
-    /** A row that only reports: a dimmer ground than the rows that can be tapped. */
-    private fun quiet(row: Line) { row.box.background = ColorDrawable(tint(palette.muted, if (dark) 26 else 18)) }
+    /** A card that only reports: a dimmer ground than the cards whose rows can be tapped. */
+    private fun quiet() { group!!.background = LayerDrawable(arrayOf(fill(groupFill, 16), fill(tint(palette.muted, if (dark) 26 else 18), 16))) }
 
     /** A row of a numbered checklist: the number in a small circle before the words. */
     private fun step(number: Int, row: Line) {
@@ -422,7 +422,7 @@ class SettingsActivity : Activity() {
         badge.addView(dot, LinearLayout.LayoutParams(dp(13), dp(13)).apply { marginEnd = dp(4) })
         badge.addView(word)
         val status = line("Bridge status", "…", badge, run)
-        if (run == null) quiet(status)
+        if (run == null) quiet()
         status.detail.apply { setSingleLine(true); ellipsize = TextUtils.TruncateAt.MIDDLE }
         statusBadge = badge; statusDot = dot; statusWord = word; statusDetail = status.detail; statusKey = ""
     }
@@ -650,7 +650,7 @@ class SettingsActivity : Activity() {
         section("Now")
         statusRow(null)
         // The bridge asks for its own address once a minute; this row says what came back.
-        checkDetail = line("Address check", "…", null, null).also(::quiet).detail
+        checkDetail = line("Address check", "…", null, null).detail
         if (prefs.getBoolean(SecondRoute.KEY, false)) {
             // The stand-in address while Cloudflare has not published the main one. A tap copies the connection that works now.
             lateinit var route: Line
@@ -678,7 +678,7 @@ class SettingsActivity : Activity() {
             lock.title.setTextColor(CORAL)
             guardDetail = lock.detail
         } else {
-            guardDetail = line("Wrong tokens", "…", null, null).also(::quiet).detail
+            guardDetail = line("Wrong tokens", "…", null, null).detail
         }
         refreshStatus()
 

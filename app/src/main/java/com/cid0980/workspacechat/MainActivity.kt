@@ -2085,10 +2085,10 @@ class MainActivity : Activity() {
             line.addView(ImageView(this).apply {
                 setImageDrawable(IconDrawable(choice.icon, c.accent, dp(2).toFloat())); background = oval(c.accentSoft)
             }, LinearLayout.LayoutParams(dp(32), dp(32)))
-            line.addView(label(choice.text, 15f), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
             val switch = choice.on?.let { PillSwitch(this, it, c.send, c.line) }
+            // In a line with a switch the words take up the slack. A bare spacer view would stretch the menu across the screen.
+            line.addView(label(choice.text, 15f), LinearLayout.LayoutParams(if (switch == null) -2 else 0, -2, if (switch == null) 0f else 1f).apply { marginStart = dp(10) })
             if (switch != null) {
-                line.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
                 line.addView(switch, LinearLayout.LayoutParams(dp(40), dp(24)).apply { marginStart = dp(14) })
                 line.contentDescription = "${choice.text}, " + if (switch.on) "on" else "off"
             }
