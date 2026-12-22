@@ -159,6 +159,22 @@ class MainActivityTest {
     private fun described(root: View, words: String) = find(root) { it.contentDescription?.toString() == words }
 
     @Test
+    fun anAgentAudioMessageShowsAnInChatPlayer() {
+        val app = RuntimeEnvironment.getApplication()
+        val stored = AttachmentStore(app).saveBytes("voice.m4a", "audio/mp4", byteArrayOf(1, 2, 3), agent = 1)
+        inbox.add("agent", "Audio: voice.m4a", media = JSONObject()
+            .put("id", stored.getLong("id")).put("name", "voice.m4a").put("size", 3)
+            .put("mime", "audio/mp4").put("kind", "audio").put("caption", ""))
+
+        val controller = start()
+        val root = contentOf(controller)
+
+        assertNotNull(find(root) { it.contentDescription == "Play audio" })
+        assertNotNull(text(root, "Audio · voice.m4a"))
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     fun theDropDownAtTheTopLeadsToChat2WithItsOwnMessagesAndItsOwnDraft() {
         val app = RuntimeEnvironment.getApplication()
         val prefs = app.getSharedPreferences("settings", 0)

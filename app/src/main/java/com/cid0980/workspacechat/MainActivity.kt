@@ -30,6 +30,7 @@ import android.view.*
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.graphics.drawable.InsetDrawable
+import android.media.MediaPlayer
 import android.text.style.ForegroundColorSpan
 import android.widget.*
 import org.json.JSONObject
@@ -64,6 +65,8 @@ class MainActivity : Activity() {
     private companion object {
         /** Files taken from one visit to the picker; the rest can be chosen again. */
         const val MAX_ATTACH_AT_ONCE = 10
+        /** Direction for the incoming chat during a screen recreation. */
+        var chatSlideDirection = 0
         /** The tunnel needs a few seconds after launch; the offline card waits that long before it appears. */
     }
 
@@ -150,6 +153,8 @@ class MainActivity : Activity() {
     private var touched = false
     private lateinit var messages: LinearLayout
     private lateinit var content: LinearLayout
+    private lateinit var mainRoot: View
+    private var switchingChat = false
     private lateinit var typingRow: LinearLayout
     private lateinit var scroll: ScrollView
     private lateinit var taskCard: LinearLayout
@@ -357,6 +362,13 @@ class MainActivity : Activity() {
         val root = col().apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(c.canvas, c.canvasEnd))
         }
+        mainRoot = root
+        val enterDirection = chatSlideDirection
+        chatSlideDirection = 0
+        if (enterDirection != 0) {
+            root.translationX = dp(36).toFloat() * enterDirection
+            root.alpha = 0.92f
+        }
         root.addView(buildHeader(), LinearLayout.LayoutParams(-1, -2))
         root.addView(buildSearchBar(), LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(8), dp(12), 0) })
 
@@ -432,6 +444,9 @@ class MainActivity : Activity() {
             if (keyboardOpen != compact) root.post { setCompact(keyboardOpen) }
         }
         setContentView(root)
+        if (enterDirection != 0) root.post {
+            root.animate().translationX(0f).alpha(1f).setDuration(190L).start()
+        }
 
         input.setText(getSharedPreferences("settings", MODE_PRIVATE).getString(ChatUi.chatKey("draft", chat), ""))
         input.setSelection(input.text.length)
@@ -455,11 +470,23 @@ class MainActivity : Activity() {
 
     /** Puts another chat on screen. What was typed stays with the chat it was typed in. */
     internal fun switchChat(to: Int) {
-        if (to == chat || isDestroyed) return
+        if (to == chat || isDestroyed || switchingChat) return
+        switchingChat = true
         saveDraft()
         saveReadingPosition()
-        ChatService.showChat(this, to)
-        recreate()
+        val direction = if (to > chat) 1 else -1
+        mainRoot.animate().cancel()
+        mainRoot.animate()
+            .translationX(-dp(36).toFloat() * direction)
+            .alpha(0.92f)
+            .setDuration(110L)
+            .withEndAction {
+                if (isDestroyed || isFinishing) return@withEndAction
+                chatSlideDirection = direction
+                ChatService.showChat(this, to)
+                recreate()
+            }
+            .start()
     }
 
     /**
@@ -1555,6 +1582,140 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    /** Small in-chat controls for media an agent attached. The private store is never exposed to other apps. */
+    private fun agentMediaView(media: JSONObject): View? {
+        val id = media.optLong("id").takeIf { it > 0 } ?: return null
+        val name = media.optString("name", "Media file").take(120)
+        val kind = media.optString("kind").ifBlank { if (media.optString("mime").startsWith("video/")) "video" else "audio" }
+        val file = java.io.File(java.io.File(filesDir, "attachments"), "$id.bin").takeIf { it.isFile } ?: return null
+        if (kind == "video") {
+            val video = VideoView(this).apply {
+                contentDescription = "Video: $name"
+                setVideoPath(file.absolutePath)
+                setOnErrorListener { _, _, _ ->
+                    Toast.makeText(this@MainActivity, "This video format can’t be played", Toast.LENGTH_SHORT).show()
+                    true
+                }
+            }
+            val controls = MediaController(this).apply { setAnchorView(video) }
+            video.setMediaController(controls)
+            return col().apply {
+                addView(label("Video · $name", 13f, c.ink, true), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
+                addView(video, LinearLayout.LayoutParams((resources.displayMetrics.widthPixels * .72f).toInt(), dp(164)))
+            }
+        }
+
+        val card = col().apply {
+            background = bg(c.surface, 14, true)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        card.addView(label("Audio · $name", 13f, c.ink, true), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
+        val controls = row().apply { gravity = Gravity.CENTER_VERTICAL }
+        val play = label("▶", 19f, c.accent, true).apply {
+            gravity = Gravity.CENTER
+            contentDescription = "Play audio"
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+            isClickable = true
+            isFocusable = true
+        }
+        val progress = SeekBar(this).apply { max = 1000; isEnabled = false }
+        val clock = label("0:00 / 0:00", 11f, c.muted)
+        controls.addView(play, LinearLayout.LayoutParams(dp(48), dp(44)))
+        controls.addView(progress, LinearLayout.LayoutParams(0, dp(40), 1f))
+        controls.addView(clock, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4) })
+        card.addView(controls)
+
+        var player: MediaPlayer? = null
+        var prepared = false
+        val tick = object : Runnable {
+            override fun run() {
+                val current = player ?: return
+                if (!prepared) return
+                val duration = current.duration.coerceAtLeast(1)
+                val position = current.currentPosition.coerceAtLeast(0)
+                if (!progress.isPressed) progress.progress = (position * 1000L / duration).toInt()
+                clock.text = "${mediaClock(position)} / ${mediaClock(duration)}"
+                if (current.isPlaying) progress.postDelayed(this, 250L)
+            }
+        }
+        fun release() {
+            progress.removeCallbacks(tick)
+            runCatching { player?.release() }
+            player = null
+            prepared = false
+        }
+        progress.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar) {
+                val current = player
+                if (prepared && current != null) current.seekTo((seekBar.progress * current.duration / 1000))
+                tick.run()
+            }
+            override fun onProgressChanged(seekBar: SeekBar, value: Int, fromUser: Boolean) {
+                if (fromUser && prepared) clock.text = "${mediaClock(value * (player?.duration ?: 0) / 1000)} / ${mediaClock(player?.duration ?: 0)}"
+            }
+        })
+        play.setOnClickListener {
+            val current = player
+            if (prepared && current != null) {
+                if (current.isPlaying) {
+                    current.pause()
+                    play.text = "▶"
+                    play.contentDescription = "Play audio"
+                } else {
+                    current.start()
+                    play.text = "Ⅱ"
+                    play.contentDescription = "Pause audio"
+                    tick.run()
+                }
+            } else if (current == null) {
+                val made = MediaPlayer()
+                player = made
+                play.isEnabled = false
+                play.contentDescription = "Loading audio"
+                made.setOnPreparedListener { ready ->
+                    prepared = true
+                    progress.isEnabled = true
+                    progress.max = 1000
+                    play.isEnabled = true
+                    ready.start()
+                    play.text = "Ⅱ"
+                    play.contentDescription = "Pause audio"
+                    tick.run()
+                }
+                made.setOnCompletionListener { completed ->
+                    progress.removeCallbacks(tick)
+                    play.text = "▶"
+                    play.contentDescription = "Play audio"
+                    progress.progress = 0
+                    clock.text = "0:00 / ${mediaClock(completed.duration)}"
+                }
+                made.setOnErrorListener { _, _, _ ->
+                    release()
+                    play.isEnabled = true
+                    play.text = "▶"
+                    Toast.makeText(this, "This audio format can’t be played", Toast.LENGTH_SHORT).show()
+                    true
+                }
+                runCatching { made.setDataSource(file.absolutePath); made.prepareAsync() }.onFailure {
+                    release()
+                    play.isEnabled = true
+                    Toast.makeText(this, "Could not open this audio", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        card.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) = release()
+        })
+        return card
+    }
+
+    private fun mediaClock(milliseconds: Int): String {
+        val seconds = (milliseconds.coerceAtLeast(0) / 1000)
+        return String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60)
+    }
+
     private fun buildRow(m: JSONObject): Row {
         val id = m.getLong("id")
         val agent = m.getString("from") == "agent"
@@ -1569,10 +1730,11 @@ class MainActivity : Activity() {
         })
         val attachment = if (agent) null else ChatUi.parseAttachment(text)
         val image = if (agent) m.optJSONObject("image") else null
+        val media = if (agent) m.optJSONObject("media") else null
         val style = if (attachment != null) Style.CARD else if (agent) Style.AGENT else Style.USER
-        val plain = plainReplies && style == Style.AGENT && image == null
+        val plain = plainReplies && style == Style.AGENT && image == null && media == null
         val bubble = BoundedColumn(this, if (plain) Int.MAX_VALUE else (resources.displayMetrics.widthPixels * .8f).toInt())
-        val quoteText = ChatUi.quoteExcerpt(text, image != null)
+        val quoteText = ChatUi.quoteExcerpt(text, image != null || media != null)
         val copyText = if (attachment != null) attachment.name else if (agent) RichText.plain(text) else text
         // Words you typed can be corrected; files, pictures and what the app wrote for you cannot.
         val editText = if (style == Style.USER && !m.optBoolean("fixed")) text else null
@@ -1596,6 +1758,17 @@ class MainActivity : Activity() {
                     val caption = col().apply { setPadding(dp(10), dp(7), dp(10), dp(6)) }
                     open = agentBubble(id, text, caption, parts)
                     bubble.addView(caption)
+                }
+            } else if (media != null) {
+                bubble.setPadding(dp(8), dp(8), dp(8), dp(8))
+                val player = agentMediaView(media)
+                if (player != null) bubble.addView(player)
+                else bubble.addView(attachmentCard(ChatUi.Attachment(media.optString("name", "Media file"), media.optLong("size"), media.optLong("id"))))
+                val caption = media.optString("caption", "")
+                if (caption.isNotBlank()) {
+                    val captionView = col().apply { setPadding(dp(8), dp(7), dp(8), dp(6)) }
+                    open = agentBubble(id, caption, captionView, parts)
+                    bubble.addView(captionView)
                 }
             } else {
                 if (plain) bubble.setPadding(dp(4), dp(2), dp(4), dp(2)) else bubble.setPadding(dp(14), dp(10), dp(14), dp(11))

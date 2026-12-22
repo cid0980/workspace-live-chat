@@ -35,7 +35,7 @@ class Inbox(context: Context, chat: Int = 0) {
     @Synchronized fun add(
         from: String, text: String, urgent: Boolean = false,
         choices: List<String> = emptyList(), replyTo: Long = 0L, image: JSONObject? = null, deleteRequest: Long = 0L,
-        fixed: Boolean = false, agent: Int = 0,
+        fixed: Boolean = false, agent: Int = 0, media: JSONObject? = null,
     ): JSONObject {
         require(from in listOf("user", "agent") && text.trim().length in 1..2000)
         require(choices.isEmpty() || from == "agent") { "Only an agent can offer choices" }
@@ -58,6 +58,7 @@ class Inbox(context: Context, chat: Int = 0) {
                 .put("text", ChatUi.quoteExcerpt(quoted.getString("text"), quoted.has("image"))),
         )
         if (image != null) row.put("image", JSONObject(image.toString()))
+        if (media != null) row.put("media", JSONObject(media.toString()))
         if (deleteRequest != 0L) row.put("delete_request", deleteRequest)
         if (fixed) row.put("fixed", true)
         rows.add(row); save(); return JSONObject(row.toString())

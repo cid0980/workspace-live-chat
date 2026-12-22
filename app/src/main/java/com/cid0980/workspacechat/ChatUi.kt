@@ -443,8 +443,8 @@ object ChatUi {
     const val RULES = "Rules for this session:\n" +
         "1. Do not end the turn after a reply. Keep waiting on /chat/listen until $LISTEN_MINUTES minutes after my last message; " +
         "every new message of mine starts the $LISTEN_MINUTES minutes again.\n" +
-        "2. Count your tool calls and send the number as tool_calls with your status updates.\n" +
-        "3. At 240 of 250 tool calls, tell me in the app to type continue and send.\n" +
+        "2. Arena manages a per-turn tool-use allowance; when an Arena turn ends and I continue, the next turn has a fresh allowance. Do not carry an old turn's count forward or tell me it does not reset.\n" +
+        "3. When Arena provides the current turn's tool-call count, report that number as tool_calls with your status updates.\n" +
         "4. Say in the app before you stop listening."
 
     /** The time until which an agent is asked to stay: [LISTEN_MINUTES] after the user's last message; 0 before one. */

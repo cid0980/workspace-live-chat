@@ -51,7 +51,7 @@ class AttachmentStore(private val context: Context) {
         return store(id, name, mime, data, chat)
     }
 
-    /** Stores a picture an agent sent to the chat. It shares the user's attachment limits and shows up in Settings. */
+    /** Stores agent-sent picture, video or audio bytes. They share the user's attachment limits and show up in Settings. */
     fun saveBytes(name: String, mime: String, data: ByteArray, chat: Int = 0, agent: Int = 0): JSONObject {
         require(data.size in 1..8_000_000) { "Picture exceeds 8 MB" }
         return store(allocateId(), name, mime, data, chat, agent)
@@ -62,11 +62,11 @@ class AttachmentStore(private val context: Context) {
         synchronized(storageLock) {
             var existing = directory.listFiles()?.filter { it.extension == "bin" }.orEmpty()
             fun full() = existing.size >= MAX_FILES || existing.sumOf { it.length() } + data.size > MAX_BYTES
-            // The user lets agent pictures be cleared: the oldest of them make room before anything is refused.
+            // The user lets old agent pictures be cleared to make room; videos, audio and user files stay.
             if (full()) {
                 for (file in existing.sortedBy { it.nameWithoutExtension.toLongOrNull() ?: 0L }) {
                     val old = file.nameWithoutExtension.toLongOrNull() ?: continue
-                    if (sentBy(old) == 0) continue
+                    if (!sentPicture(old)) continue
                     delete(old)
                     existing = existing - file
                     if (!full()) break
@@ -165,8 +165,14 @@ class AttachmentStore(private val context: Context) {
 
     fun storageUsageBytes(): Long = directory.listFiles()?.filter { it.extension == "bin" }?.sumOf { it.length() } ?: 0L
 
-    /** Which agent sent this picture; 0 for the user's own files and for pictures saved before this was noted. */
+    /** Which agent sent this attachment; 0 for user files and files saved before this was noted. */
     fun sentBy(id: Long): Int = runCatching { JSONObject(File(directory, "$id.json").readText()).optInt("agent", 0) }.getOrDefault(0)
+
+    /** Only agent-sent pictures may be reclaimed automatically; user files and agent audio/video remain untouched. */
+    private fun sentPicture(id: Long): Boolean = runCatching {
+        val meta = JSONObject(File(directory, "$id.json").readText())
+        meta.optInt("agent", 0) != 0 && meta.optString("mime").startsWith("image/")
+    }.getOrDefault(false)
 
     /**
      * Deletes agents' pictures: the ones named by the chats in [ids] and every one marked with an agent that

@@ -295,6 +295,37 @@ internal class ChatServer(
                     else ChatService.notifyReply(context, message.getString("text"), chat = chat)
                     JSONObject().put("message", message)
                 }
+                "POST /chat/media", "POST /together/media" -> {
+                    val shared = path == "/together/media"
+                    val name = body.getString("name").filterNot(Char::isISOControl).trim()
+                    require(name.length in 1..120) { "Media name must be 1 to 120 characters" }
+                    val mime = body.getString("mime").trim().lowercase()
+                    val kind = when {
+                        mime.startsWith("video/") -> "video"
+                        mime.startsWith("audio/") -> "audio"
+                        else -> throw IllegalArgumentException("Media type must be audio/* or video/*")
+                    }
+                    require(mime.length <= 100) { "Media type is too long" }
+                    val data = android.util.Base64.decode(body.getString("data_base64"), android.util.Base64.DEFAULT)
+                    require(data.size in 1..8_000_000) { "Media file must be between 1 byte and 8 MB" }
+                    val store = AttachmentStore(context)
+                    val saved = store.saveBytes(name, mime, data, if (shared) ChatUi.TOGETHER else chat, agent)
+                    val id = saved.getLong("id")
+                    val caption = body.optString("caption", "").trim().take(1500)
+                    val text = caption.ifBlank { "${kind.replaceFirstChar { it.uppercase() }}: $name" }
+                    val media = JSONObject().put("id", id).put("name", name).put("size", data.size)
+                        .put("mime", mime).put("kind", kind).put("caption", caption)
+                    val message = try {
+                        if (shared) say(together!!) { together.add("agent", text, media = media, agent = agent) }
+                        else inbox.add("agent", text, media = media)
+                    } catch (e: Exception) {
+                        store.delete(id)
+                        throw e
+                    }
+                    if (shared) ChatService.notifyReply(context, text, emptyList(), ChatUi.TOGETHER, agent)
+                    else ChatService.notifyReply(context, text, chat = chat)
+                    JSONObject().put("message", message)
+                }
                 "POST /chat/listen", "POST /together/listen" -> {
                     val own = path == "/chat/listen"
                     if (!longPollSlots.tryAcquire()) {

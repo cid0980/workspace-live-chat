@@ -290,6 +290,34 @@ class ChatServerTest {
     }
 
     @Test
+    fun agentAudioIsStoredAsPlayableMediaMetadata() {
+        val bytes = "sample audio bytes".toByteArray()
+        val reply = post("/chat/media", JSONObject().put("name", "voice.m4a")
+            .put("mime", "audio/mp4")
+            .put("data_base64", Base64.encodeToString(bytes, Base64.NO_WRAP))
+            .put("caption", "A quick voice note"))
+
+        assertEquals(200, reply.code)
+        val saved = inbox.messages().getJSONObject(0)
+        assertEquals("A quick voice note", saved.getString("text"))
+        val media = saved.getJSONObject("media")
+        assertEquals("audio", media.getString("kind"))
+        assertEquals("audio/mp4", AttachmentStore(app).read(media.getLong("id")).getString("mime"))
+        assertEquals("A quick voice note", media.getString("caption"))
+    }
+
+    @Test
+    fun mediaRejectsTypesOtherThanAudioAndVideo() {
+        val reply = post("/chat/media", JSONObject().put("name", "payload.bin")
+            .put("mime", "application/octet-stream")
+            .put("data_base64", Base64.encodeToString(byteArrayOf(1, 2), Base64.NO_WRAP)))
+
+        assertEquals(400, reply.code)
+        assertEquals("Media type must be audio/* or video/*", reply.body.getString("detail"))
+        assertEquals(0, inbox.messages().length())
+    }
+
+    @Test
     fun onlyRealPicturesAreAccepted() {
         val page = Base64.encodeToString("<html><script>alert(1)</script></html>".toByteArray(), Base64.NO_WRAP)
 
@@ -341,6 +369,17 @@ class ChatServerTest {
         assertEquals(2, cleared.getInt("cleared"))
         assertEquals(1, cleared.getInt("left"))
         assertEquals(listOf("notes.txt"), store.listSaved().map { it.name })
+    }
+
+    @Test
+    fun whenTheStoreIsFullAgentAudioIsNotEvictedToMakeRoom() {
+        val store = AttachmentStore(app)
+        val audio = store.saveBytes("voice.m4a", "audio/mp4", byteArrayOf(1), agent = 1).getLong("id")
+        repeat(AttachmentStore.MAX_FILES - 1) { store.saveBytes("u$it.txt", "text/plain", byteArrayOf(1)) }
+
+        assertTrue(runCatching { store.saveBytes("new.mp4", "video/mp4", byteArrayOf(2), agent = 1) }.isFailure)
+        assertEquals(AttachmentStore.MAX_FILES, store.listSaved().size)
+        assertEquals("audio/mp4", store.read(audio).getString("mime"))
     }
 
     @Test
