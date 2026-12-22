@@ -313,7 +313,7 @@ object ChatUi {
         }
         val lines = working.map { side ->
             val count = if (side.tasks.isEmpty()) "" else "${side.tasks.count { it.state == "done" }}/${side.tasks.size}"
-            val step = if (previews) currentStep("working", side.tasks, side.message) else ""
+            val step = if (previews) taskHeadline(side.tasks, side.message).title else ""
             NoticeStep(listOf(chatName(side.chat), count, step).filter { it.isNotEmpty() }.joinToString(" · "), CHAT_LINE)
         }
         return BridgeNotice("${working.size} chats working", lines.joinToString("   |   ") { it.text }, 0, 0, lines, "")
