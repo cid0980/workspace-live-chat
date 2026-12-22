@@ -2720,6 +2720,7 @@ class MainActivity : Activity() {
         }
         panel.addView(head)
         if (expanded && plan != null) panel.addView(planSteps(plan))
+        val lastShown = if (plan == null) sides.lastIndex else sides.indexOfLast { it.lastAgentSeenMs > 0L }
         if (expanded) sides.forEachIndexed { index, side ->
             if (plan != null && side.lastAgentSeenMs == 0L) return@forEachIndexed
             val presence = presences[index]
@@ -2735,7 +2736,7 @@ class MainActivity : Activity() {
                 ChatUi.Presence.NEVER -> "Not connected yet"
             }
             panel.addView(label("Agent ${index + 1} · $text", 12.5f, c.ink).apply {
-                setPadding(dp(14), dp(4), dp(14), dp(if (index == sides.lastIndex) 12 else 6))
+                setPadding(dp(14), dp(4), dp(14), dp(if (index == lastShown) 12 else 6))
             })
         }
         panel.addView(View(this).apply { setBackgroundColor(c.line) }, LinearLayout.LayoutParams(-1, dp(1)))
@@ -2759,16 +2760,18 @@ class MainActivity : Activity() {
             if (step.state == "active" && current == null) current = item
             list.addView(item)
         }
-        list.addView(label("Put this plan away", 12.5f, c.accent, true).apply {
-            gravity = Gravity.CENTER_VERTICAL; minHeight = dp(44); setPadding(dp(8), 0, dp(8), 0)
+        val away = label("Put this plan away", 12.5f, c.accent, true).apply {
+            gravity = Gravity.CENTER_VERTICAL; minHeight = dp(44); setPadding(dp(14), 0, dp(14), 0)
             press { TeamPlan.clear(this@MainActivity); lastTaskKey = ""; renderTogetherTasks() }
-        }, LinearLayout.LayoutParams(-2, -2))
+        }
         val steps = CappedScroll(this, dp(150)).apply { isVerticalScrollBarEnabled = false; softEdges(this); addView(list) }
         current?.let { item -> steps.post { steps.scrollTo(0, maxOf(0, item.top - dp(56))) } }
         return col().apply {
             val edge = { LinearLayout.LayoutParams(-1, dp(1)).apply { setMargins(dp(14), 0, dp(14), dp(6)) } }
             addView(View(this@MainActivity).apply { setBackgroundColor(c.line) }, edge())
             addView(steps, LinearLayout.LayoutParams(-1, -2))
+            // Below the steps, not among them: it stays in sight when the plan is long.
+            addView(away, LinearLayout.LayoutParams(-2, -2))
             addView(View(this@MainActivity).apply { setBackgroundColor(c.line) }, edge())
         }
     }
