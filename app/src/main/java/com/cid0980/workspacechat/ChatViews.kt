@@ -36,7 +36,7 @@ import kotlin.math.abs
 // Small drawn pieces of the chat screen. Every icon is a shape, so nothing depends on a font glyph.
 
 internal class IconDrawable(private val kind: Kind, color: Int, private val stroke: Float) : Drawable() {
-    enum class Kind { SEND, PLUS, CLOSE, MENU, UP, DOWN, SEARCH, REPLY, COPY, SETTINGS, MOON, SUN, FILE, URGENT, PICTURE, NEXT, CHECK, SELECT, EDIT, BELL, LINK, PULSE, FOLDER, UPDATE, INFO, CLOCK, VIBRATE, RULES, SAVED }
+    enum class Kind { SEND, PLUS, CLOSE, MENU, UP, DOWN, SEARCH, REPLY, COPY, SETTINGS, MOON, SUN, FILE, URGENT, PICTURE, NEXT, CHECK, SELECT, EDIT, BELL, LINK, PULSE, FOLDER, UPDATE, INFO, CLOCK, VIBRATE, RULES, SAVED, STAR, VOICE }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; strokeWidth = stroke; this.color = color
@@ -67,6 +67,21 @@ internal class IconDrawable(private val kind: Kind, color: Int, private val stro
                     lines(canvas, x + side * u * .8f, y - u * .45f, x + side * u * .8f, y + u * .45f)
                     lines(canvas, x + side * u * 1.12f, y - u * .18f, x + side * u * 1.12f, y + u * .18f)
                 }
+            }
+            Kind.STAR -> {
+                val points = FloatArray(22)
+                for (i in 0..10) {
+                    val far = if (i % 2 == 0) u * 1.1f else u * .5f
+                    val turn = Math.PI * i / 5 - Math.PI / 2
+                    points[i * 2] = x + far * kotlin.math.cos(turn).toFloat()
+                    points[i * 2 + 1] = y + u * .08f + far * kotlin.math.sin(turn).toFloat()
+                }
+                lines(canvas, *points)
+            }
+            Kind.VOICE -> {
+                // A loudspeaker with two sound waves.
+                lines(canvas, x - u, y - u * .35f, x - u * .55f, y - u * .35f, x, y - u * .85f, x, y + u * .85f, x - u * .55f, y + u * .35f, x - u, y + u * .35f, x - u, y - u * .35f)
+                for (size in listOf(.45f, .9f)) canvas.drawArc(RectF(x + u * .15f - u * size, y - u * size, x + u * .15f + u * size, y + u * size), -42f, 84f, false, paint)
             }
             Kind.SAVED -> {
                 // A bookmark.

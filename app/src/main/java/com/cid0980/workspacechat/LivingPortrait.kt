@@ -34,7 +34,7 @@ internal class Living(val eyes: IntArray, sway: String, wave: String? = null, va
      * how many seconds ago she was tapped.
      */
     fun net(t: Float, width: Float, height: Float, out: FloatArray, touch: Float = NEVER) {
-        val turn = if (wave == null) 0f else waveAngle(t) + .8f * waveAngle(minOf(touch, 4f) + 1f)
+        val turn = if (wave == null) 0f else together(waveAngle(t), waveAngle(minOf(touch, 4f) + 1f))
         val gust = gust(touch)
         val reach = REACH * width * minOf(MOST_WIND, wind(t) + .6f * gust)
         val turnCos = cos(turn)
@@ -78,6 +78,13 @@ internal class Living(val eyes: IntArray, sway: String, wave: String? = null, va
         const val NEVER = 1000f
         private const val MOST_WIND = 1.35f
 
+        /** The furthest the hand turns. The picture around the arm folds over itself soon after this. */
+        private const val MOST_WAVE = .157f
+
+        /** Two waves at once, smoothly held at what one of them may do. */
+        private fun together(one: Float, other: Float): Float =
+            if (other == 0f) one else MOST_WAVE * kotlin.math.tanh((one + other) / MOST_WAVE)
+
         /** How strong the wind is, about .3 to 1. Two rhythms that do not fit each other keep it from repeating. */
         fun wind(t: Float): Float = .66f + .24f * sin(t * .57f) + .1f * sin(t * 1.31f + 1f)
 
@@ -92,7 +99,7 @@ internal class Living(val eyes: IntArray, sway: String, wave: String? = null, va
         fun waveAngle(t: Float): Float {
             val at = (t % WAVE_EVERY - 1f) / 2.4f
             if (at <= 0f || at >= 1f) return 0f
-            return .157f * sin(at * 6f * PI.toFloat()) * sin(at * PI.toFloat())
+            return MOST_WAVE * sin(at * 6f * PI.toFloat()) * sin(at * PI.toFloat())
         }
 
         /** How far the eyes are closed, 0 to 1: a quick blink about every four seconds, now and then a double one. */

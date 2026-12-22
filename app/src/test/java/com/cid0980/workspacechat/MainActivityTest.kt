@@ -985,7 +985,7 @@ class MainActivityTest {
         assertNull(text(root, "Urgent: the next message is marked urgent"))
 
         text(root, "The build passed.")!!.performLongClick()
-        assertEquals(listOf("Reply", "Copy", "Select text"), listLines())
+        assertEquals(listOf("Reply", "Copy", "Select text", "Star", "Read aloud"), listLines())
         pick("Copy")
         val clipboard = RuntimeEnvironment.getApplication().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         assertEquals("The build passed.", clipboard.primaryClip!!.getItemAt(0).text.toString())
@@ -1321,9 +1321,9 @@ class MainActivityTest {
 
         // An agent's message has no Edit; your own has.
         text(root, "Which one should go?")!!.performLongClick()
-        assertEquals(listOf("Reply", "Copy", "Select text"), listLines())
+        assertEquals(listOf("Reply", "Copy", "Select text", "Star", "Read aloud"), listLines())
         text(root, "Delete the fisrt one")!!.performLongClick()
-        assertEquals(listOf("Reply", "Copy", "Select text", "Edit"), listLines())
+        assertEquals(listOf("Reply", "Copy", "Select text", "Edit", "Star"), listLines())
         pick("Edit")
 
         assertNotNull(text(root, "Editing your message"))
@@ -1365,7 +1365,7 @@ class MainActivityTest {
         val root = open()
 
         text(root, "Deleted 3 files, 444 KB freed (delete request 1).")!!.performLongClick()
-        assertEquals(listOf("Reply", "Copy", "Select text"), listLines())
+        assertEquals(listOf("Reply", "Copy", "Select text", "Star"), listLines())
     }
 
     @Test
@@ -1469,5 +1469,73 @@ class MainActivityTest {
         assertFalse(art.withPetals)
         val name = text(switchOf(root, 0)!!, "Chat 1")!!
         assertTrue(name.currentTextColor in listOf(false, true).map { Palette(it, shade = Shade.SKY).ink })
+    }
+
+    @Test
+    fun changingTheChatKeepsTheScreenAndForgetsTheOldChat() {
+        val app = RuntimeEnvironment.getApplication()
+        inbox.add("agent", "Only in Chat 1")
+        ChatService.sharedInbox(app, 1).add("agent", "Only in Chat 2", choices = listOf("Yes"))
+        val controller = start()
+        val before = controller.get()
+        fun shown(words: String) = find(contentOf(controller)) { it is TextView && it.text.toString() == words } != null
+        assertTrue(shown("Only in Chat 1"))
+        for (round in 0..2) {
+            before.switchChat(1)
+            // The messages are there at once, not at the next round of the clock.
+            assertTrue(shown("Only in Chat 2")); assertTrue(shown("Yes")); assertFalse(shown("Only in Chat 1"))
+            before.switchChat(0)
+            assertTrue(shown("Only in Chat 1")); assertFalse(shown("Only in Chat 2"))
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        assertFalse(before.isDestroyed)
+        assertEquals(0, ChatService.current)
+        // The page goes on following its chat.
+        inbox.add("user", "Still alive")
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        assertTrue(shown("Still alive"))
+    }
+
+    @Test
+    fun theSearchAlsoFindsWhatOtherChatsHaveAndGoesThere() {
+        val app = RuntimeEnvironment.getApplication()
+        inbox.add("user", "Nothing here")
+        ChatService.sharedInbox(app, 2).add("agent", "The **password hint** is in the notes")
+        val controller = start()
+        find(contentOf(controller)) { it.contentDescription == "Search this chat" }!!.performClick()
+        (find(contentOf(controller)) { it is EditText && it.hint == "Search the chat" } as EditText).setText("password hint")
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        text(contentOf(controller), "1 match in another chat")!!.performClick()
+        val panel = ShadowDialog.getLatestDialog().window!!.decorView
+        assertNotNull(text(panel, "Chat 3"))
+        find(panel) { it.tag == "found-row" }!!.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, ChatService.current)
+        assertNotNull(text(contentOf(controller), "The password hint is in the notes"))
+    }
+
+    @Test
+    fun aStarKeepsAMessageAlsoAfterTheChatLetGoOfIt() {
+        val app = RuntimeEnvironment.getApplication()
+        inbox.add("agent", "Remember the milk")
+        val controller = start()
+        text(contentOf(controller), "Remember the milk")!!.performLongClick()
+        pick("Star")
+        assertNotNull(find(contentOf(controller)) { it is TextView && it.text.toString().endsWith(" · Starred") })
+        assertEquals(listOf("Remember the milk"), Stars(app).all().map { it.text })
+        inbox.clear()
+        find(contentOf(controller)) { it.contentDescription == "Menu" }!!.performClick()
+        pick("Starred messages")
+        find(ShadowDialog.getLatestDialog().window!!.decorView) { it.tag == "found-row" }!!.performClick()
+        assertNotNull(text(ShadowDialog.getLatestDialog().window!!.decorView, "Remember the milk"))
+        // Clearing the chat in Settings takes its stars along.
+        ChatService.historyEmptied(app, 0)
+        assertTrue(Stars(app).all().isEmpty())
+    }
+
+    @Test
+    fun aReplyIsReadWithoutItsMarksAndCode() {
+        assertEquals("Plan\nRead the notes\nMore at github.com", ReadAloud.words("# Plan\n- Read the **notes**\n\n```\nrm -rf x\n```\nMore at https://github.com/cid0980/x?y=1"))
+        assertEquals("", ReadAloud.words("```\ncode\n```"))
     }
 }
