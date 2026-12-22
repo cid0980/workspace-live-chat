@@ -17,6 +17,8 @@ import android.widget.EditText
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
+import android.os.SystemClock
+import org.robolectric.annotation.Config
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -82,6 +84,23 @@ class MainActivityTest {
     private fun pickChat(line: String) {
         val sheet = ShadowDialog.getLatestDialog()
         chatRows(sheet.window!!.decorView).first { it.contentDescription.toString().substringBefore(". ") == line }.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun openSavedPrompts(root: View) {
+        find(root) { it.contentDescription == "Attach a file or mark urgent" }!!.performClick()
+        pick("Saved prompts")
+    }
+
+    /** A finger put down near the top and moved [by] pixels downward, slowly. */
+    private fun drag(view: View, by: Float) {
+        val start = SystemClock.uptimeMillis()
+        listOf(MotionEvent.ACTION_DOWN to 0f, MotionEvent.ACTION_MOVE to by / 2, MotionEvent.ACTION_MOVE to by, MotionEvent.ACTION_UP to by)
+            .forEachIndexed { step, (action, moved) ->
+                val event = MotionEvent.obtain(start, start + step * 400L, action, 50f, 30f + moved, 0)
+                view.dispatchTouchEvent(event)
+                event.recycle()
+            }
         shadowOf(Looper.getMainLooper()).idle()
     }
 
@@ -333,6 +352,32 @@ class MainActivityTest {
     }
 
     @Test
+    fun theChatListClosesWhenPulledDown() {
+        val root = open()
+        switchOf(root, 0)!!.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        val sheet = ShadowDialog.getLatestDialog()
+        val panel = find(sheet.window!!.decorView) { it is PullDown }!!
+        drag(panel, 20f)
+        assertTrue("A nudge springs back", sheet.isShowing)
+        drag(panel, 600f)
+        assertFalse(sheet.isShowing)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-xxhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theHeaderPictureKeepsClearOfTheButtons() {
+        val root = open()
+        val menu = find(root) { it.contentDescription == "Menu" }!!
+        val art = find(root) { it.tag == "header-art" }!!
+        fun left(view: View) = IntArray(2).also(view::getLocationOnScreen)[0]
+        val circleEnd = left(menu) + menu.width - 6 * root.resources.displayMetrics.density
+        val girlStart = left(art) + art.width * (menu.context as MainActivity).artClear
+        assertTrue("picture from $girlStart, menu circle to $circleEnd", art.width > 0 && girlStart >= circleEnd - 2)
+    }
+
+    @Test
     fun primaryComposerControlsHaveFortyEightDpTargets() {
         val root = open()
         val target = (root.resources.displayMetrics.density * 48 + .5f).toInt()
@@ -349,7 +394,7 @@ class MainActivityTest {
         val app = RuntimeEnvironment.getApplication()
         app.getSharedPreferences("saved_prompts", Context.MODE_PRIVATE).edit().clear().commit()
         val root = open()
-        text(root, "Saved prompts")!!.performClick()
+        openSavedPrompts(root)
         var dialog = ShadowDialog.getLatestDialog().window!!.decorView
         assertNotNull(text(dialog, "No saved prompts yet. Add one to use it in any chat."))
         text(dialog, "+ New prompt")!!.performClick()
@@ -368,7 +413,7 @@ class MainActivityTest {
         val input = find(root) { it is EditText && it.hint?.toString()?.contains("Reply to your agent") == true } as EditText
         input.setText("Draft: ")
         input.setSelection(input.length())
-        text(root, "Saved prompts")!!.performClick()
+        openSavedPrompts(root)
         val dialog = ShadowDialog.getLatestDialog().window!!.decorView
         assertNotNull(text(dialog, "Status"))
         text(dialog, "Use")!!.performClick()
@@ -795,12 +840,12 @@ class MainActivityTest {
         assertEquals(listOf("Search the chat", "Settings", "Dark mode"), listLines())
 
         find(root) { it.contentDescription == "Attach a file or mark urgent" }!!.performClick()
-        assertEquals(listOf("Attach files", "Mark the next message urgent"), listLines())
+        assertEquals(listOf("Attach files", "Saved prompts", "Mark the next message urgent"), listLines())
         pick("Mark the next message urgent")
         assertTrue(listLines().isEmpty())
         assertNotNull(text(root, "Urgent: the next message is marked urgent"))
         find(root) { it.contentDescription == "Attach a file or mark urgent" }!!.performClick()
-        assertEquals(listOf("Attach files", "Remove the urgent mark"), listLines())
+        assertEquals(listOf("Attach files", "Saved prompts", "Remove the urgent mark"), listLines())
         pick("Remove the urgent mark")
         assertNull(text(root, "Urgent: the next message is marked urgent"))
 
@@ -848,12 +893,12 @@ class MainActivityTest {
         val root = open()
 
         find(root) { it.contentDescription == "Attach a file or mark urgent" }!!.performClick()
-        assertEquals(listOf("Attach files", "Paste a picture", "Mark the next message urgent"), listLines())
+        assertEquals(listOf("Attach files", "Paste a picture", "Saved prompts", "Mark the next message urgent"), listLines())
 
         // Copied text is not offered as a picture.
         clipboard.setPrimaryClip(android.content.ClipData.newPlainText("note", "just words"))
         find(root) { it.contentDescription == "Attach a file or mark urgent" }!!.performClick()
-        assertEquals(listOf("Attach files", "Mark the next message urgent"), listLines())
+        assertEquals(listOf("Attach files", "Saved prompts", "Mark the next message urgent"), listLines())
     }
 
     @Test
