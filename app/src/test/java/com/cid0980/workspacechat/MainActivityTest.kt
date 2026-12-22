@@ -1289,6 +1289,16 @@ class MainActivityTest {
 
             activity.setCompact(true)
             assertNull(text(root, "Read messages"))
+            // With the keyboard up, the status under the chat's name is not squeezed into the width of the name.
+            pass(900)
+            val screen = activity.resources.displayMetrics
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(screen.widthPixels, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(screen.heightPixels, View.MeasureSpec.EXACTLY),
+            )
+            root.layout(0, 0, screen.widthPixels, screen.heightPixels)
+            val line = find(root) { it is TextView && it.text.toString().startsWith("Working") } as TextView
+            assertTrue("status is ${line.width} px wide", line.width > switchOf(root, 1)!!.width)
             find(root) { it.contentDescription == "Agent working: Run tests" }!!.performClick()
             // The tap asks for the steps; they appear as soon as the keyboard is away.
             activity.setCompact(false)

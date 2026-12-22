@@ -653,8 +653,8 @@ class MainActivity : Activity() {
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(6), 0, 0, 0); visibility = View.GONE
         }
         names.addView(compactStatus)
-        top.addView(names, LinearLayout.LayoutParams(-2, -2))
-        top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        // The name's column takes the room the buttons leave, so the one-line status under it is not cut to the name's width.
+        top.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
         compactChip = label("", 12.5f, c.ink, true).apply { setPadding(dp(10), dp(4), dp(10), dp(4)); visibility = View.GONE }
         top.addView(compactChip, LinearLayout.LayoutParams(-2, -2))
         fun round(kind: IconDrawable.Kind, description: String) = icon(kind, c.ink, description).apply {
