@@ -24,6 +24,7 @@ class Inbox(context: Context, chat: Int = 0) {
     private fun save() {
         prefs.edit().putLong("next", next).putString("rows", JSONArray(rows).toString()).commit()
         revision++
+        ChatServer.notifyListeners()
     }
     /**
      * [choices] are quick answers an agent offers under its message. [replyTo] quotes an earlier message;
