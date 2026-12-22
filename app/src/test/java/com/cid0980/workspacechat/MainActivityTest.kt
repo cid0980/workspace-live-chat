@@ -962,7 +962,7 @@ class MainActivityTest {
         val root = open()
 
         find(root) { it.contentDescription == "Menu" }!!.performClick()
-        assertEquals(listOf("Settings", "Dark mode"), listLines())
+        assertEquals(listOf("Settings", "Starred messages", "Dark mode"), listLines())
         // The menu is only as wide as what is in it.
         val menu = shadowOf(RuntimeEnvironment.getApplication()).latestPopupWindow!!.contentView
         menu.measure(

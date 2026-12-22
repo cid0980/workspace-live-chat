@@ -62,6 +62,7 @@ internal object AgentGuide {
         """
         WHAT THE USER CAN CHANGE
         - Settings, Appearance has day and night, five colours (sakura, wisteria, sky, matcha, amber), the moving picture at the top, falling petals, reply bubbles and the text size. Holding a chat in the list of chats renames it. Say this when the user asks how to change the look, and say where it is.
+        - The search at the top also finds matches in the other chats. Holding a message offers Star, which keeps it under the menu, Starred messages, and Read aloud for your replies. Stars stay on the phone; you cannot see them. A reply that is read aloud leaves out code, so say the result in words too.
         - A new version is offered under Settings, Updates. After it is installed the bridge has a new address, so the user must send you the connection again.
         """,
         """
