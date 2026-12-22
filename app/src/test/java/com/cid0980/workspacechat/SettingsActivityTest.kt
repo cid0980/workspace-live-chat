@@ -7,6 +7,8 @@ import android.content.Intent
 import android.os.Looper
 import android.text.TextUtils
 import android.view.View
+import android.view.MotionEvent
+import android.os.SystemClock
 import android.view.ViewGroup
 import android.widget.TextView
 import org.junit.After
@@ -183,6 +185,30 @@ class SettingsActivityTest {
         assertNotNull(text(root, "1 file · 2 kB"))
         // The page is drawn in the palette that was chosen.
         assertEquals(Palette(true).ink, text(root, "Appearance")!!.currentTextColor)
+    }
+
+    /** A finger moved by [across] and [down] pixels, slowly. */
+    private fun slide(view: View, across: Float, down: Float) {
+        val start = SystemClock.uptimeMillis()
+        listOf(MotionEvent.ACTION_DOWN to 0f, MotionEvent.ACTION_MOVE to .5f, MotionEvent.ACTION_MOVE to 1f, MotionEvent.ACTION_UP to 1f)
+            .forEachIndexed { step, (action, part) ->
+                val event = MotionEvent.obtain(start, start + step * 500L, action, 20f + across * part, 300f + down * part, 0)
+                view.dispatchTouchEvent(event)
+                event.recycle()
+            }
+        pass()
+    }
+
+    @Test
+    fun aPageSlidAwayToTheRightGoesBack() {
+        val controller = start(SettingsActivity.CONNECTION)
+        val page = find(controller.get().findViewById(android.R.id.content)) { it is SwipeBack }!!
+        slide(page, 50f, 0f)
+        assertFalse("A short slide springs back", controller.get().isFinishing)
+        slide(page, 10f, -200f)
+        assertFalse("Scrolling up is not going back", controller.get().isFinishing)
+        slide(page, 250f, 20f)
+        assertTrue(controller.get().isFinishing)
     }
 
     @Test

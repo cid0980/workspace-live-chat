@@ -273,7 +273,17 @@ class SettingsActivity : Activity() {
     private fun notice(message:String) = Toast.makeText(this,message,Toast.LENGTH_LONG).show()
     private fun go(page: String) = startActivity(Intent(this, SettingsActivity::class.java).putExtra(EXTRA_PAGE, page))
 
-    override fun onCreate(savedInstanceState:Bundle?) { super.onCreate(savedInstanceState);show() }
+    override fun onCreate(savedInstanceState:Bundle?) {
+        super.onCreate(savedInstanceState)
+        @Suppress("DEPRECATION") if (savedInstanceState == null) overridePendingTransition(R.anim.page_in, R.anim.page_stay)
+        show()
+    }
+
+    /** Back, the title and a slide all leave the same way: the page goes off to the right. */
+    override fun finish() {
+        super.finish()
+        @Suppress("DEPRECATION") overridePendingTransition(R.anim.page_stay, R.anim.page_out)
+    }
 
     private val statusTick = object : Runnable {
         // A refresh can redraw the page, which starts this again: never leave two of them running.
@@ -346,10 +356,15 @@ class SettingsActivity : Activity() {
         window.decorView.systemUiVisibility=if(dark)0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         val list=ScrollView(this).apply { setBackgroundColor(bg) }
         scroll=list
-        column=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(12),dp(16),dp(35)) }
-        list.addView(column);setContentView(list)
+        column=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(4),dp(16),dp(35)) }
+        list.addView(column)
+        // The slide has already carried the page off: no second animation.
+        @Suppress("DEPRECATION")
+        setContentView(SwipeBack(this) { finish(); overridePendingTransition(0, 0) }.apply { addView(list, FrameLayout.LayoutParams(-1, -1)) })
         column.addView(text("‹  ${TITLES[page] ?: "Settings"}",24f,ink,true).apply {
-            typeface=Typeface.create(Typeface.SERIF,Typeface.BOLD);setPadding(dp(2),dp(2),0,dp(2))
+            typeface=Typeface.create(Typeface.SERIF,Typeface.BOLD);setPadding(dp(2),dp(8),0,dp(8))
+            minHeight=dp(56);gravity=Gravity.CENTER_VERTICAL
+            background=RippleDrawable(ColorStateList.valueOf(tint(palette.accent,44)),null,ColorDrawable(Color.WHITE))
             contentDescription=if (page == HOME) "Back to the chat" else "Back";setOnClickListener {finish()}
         })
         storageGranted = PhoneStorage.androidGranted()

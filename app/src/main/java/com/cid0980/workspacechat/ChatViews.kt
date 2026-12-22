@@ -839,3 +839,90 @@ internal class PullDown(context: Context, private val list: View, private val cl
         animate().translationY(0f).setDuration(160).start()
     }
 }
+
+/**
+ * A page that can be slid off to the right to go back, as in a phone browser. It follows the finger and the
+ * screen underneath shows, a little dimmed; let go early and it springs back. Lists still scroll up and down.
+ */
+internal class SwipeBack(context: Context, private val back: () -> Unit) : FrameLayout(context) {
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private val shade = android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK).apply { alpha = DIM }
+    private var startX = 0f
+    private var startY = 0f
+    private var sliding = false
+    private var leaving = false
+    private var speed: VelocityTracker? = null
+
+    init { background = shade }
+
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) begin(event)
+        track(event)
+        if (event.actionMasked == MotionEvent.ACTION_MOVE && !sliding) sliding = isSlide(event)
+        return sliding
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        // A touch that nothing inside wanted arrives here from its start.
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) begin(event)
+        track(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                if (!sliding) sliding = isSlide(event)
+                if (sliding) place(maxOf(0f, event.rawX - startX - slop))
+            }
+            MotionEvent.ACTION_UP -> if (sliding) {
+                val density = resources.displayMetrics.density
+                val gone = getChildAt(0).translationX
+                speed?.computeCurrentVelocity(1000)
+                val flicked = (speed?.xVelocity ?: 0f) > 500 * density && gone > slop * 2
+                if (flicked || gone > width / 3f) leave() else settle()
+            }
+            MotionEvent.ACTION_CANCEL -> if (sliding) settle()
+        }
+        return true
+    }
+
+    private fun isSlide(event: MotionEvent): Boolean {
+        val across = event.rawX - startX
+        return across > slop * 2 && across > 2 * abs(event.rawY - startY)
+    }
+
+    private fun dimAt(across: Float) = (DIM * (1 - across / maxOf(1, width))).toInt().coerceIn(0, DIM)
+
+    private fun place(across: Float) {
+        getChildAt(0).translationX = across
+        shade.alpha = dimAt(across)
+    }
+
+    /** The rest of the way off the screen from where the finger let go, then back. */
+    private fun leave() {
+        leaving = true
+        val page = getChildAt(0)
+        page.animate().translationX(width.toFloat()).setDuration(140)
+            .setUpdateListener { shade.alpha = dimAt(page.translationX) }
+            .withEndAction(back).start()
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent) = leaving || super.dispatchTouchEvent(event)
+
+    private fun begin(event: MotionEvent) {
+        startX = event.rawX; startY = event.rawY; sliding = false
+        speed?.recycle()
+        speed = VelocityTracker.obtain()
+    }
+
+    private fun track(event: MotionEvent) {
+        val onScreen = MotionEvent.obtain(event)
+        onScreen.setLocation(event.rawX, event.rawY)
+        speed?.addMovement(onScreen)
+        onScreen.recycle()
+    }
+
+    private fun settle() {
+        getChildAt(0).animate().translationX(0f).setDuration(160).start()
+        shade.alpha = DIM
+    }
+
+    private companion object { const val DIM = 90 }
+}
