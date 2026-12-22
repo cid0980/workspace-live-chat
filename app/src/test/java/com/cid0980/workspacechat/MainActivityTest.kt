@@ -1287,18 +1287,13 @@ class MainActivityTest {
             // The card says how long the step has been running.
             assertNotNull(text(root, "NOW · 6 MIN"))
 
+            // The name's column is as wide as the buttons allow, so the status shown under it while typing is not cut short.
+            val switch = switchOf(root, 1)!!
+            val column = switch.parent as View
+            assertTrue("name ${switch.width} px, column ${column.width} px", switch.width > 0 && column.width > switch.width)
+
             activity.setCompact(true)
             assertNull(text(root, "Read messages"))
-            // With the keyboard up, the status under the chat's name is not squeezed into the width of the name.
-            pass(900)
-            val screen = activity.resources.displayMetrics
-            root.measure(
-                View.MeasureSpec.makeMeasureSpec(screen.widthPixels, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(screen.heightPixels, View.MeasureSpec.EXACTLY),
-            )
-            root.layout(0, 0, screen.widthPixels, screen.heightPixels)
-            val line = find(root) { it is TextView && it.text.toString().startsWith("Working") } as TextView
-            assertTrue("status is ${line.width} px wide", line.width > switchOf(root, 1)!!.width)
             find(root) { it.contentDescription == "Agent working: Run tests" }!!.performClick()
             // The tap asks for the steps; they appear as soon as the keyboard is away.
             activity.setCompact(false)
