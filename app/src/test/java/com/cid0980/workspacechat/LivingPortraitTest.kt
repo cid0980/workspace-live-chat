@@ -42,7 +42,7 @@ class LivingPortraitTest {
     @Test fun sheWavesOnlyInTogetherAndRestsBetween() {
         assertEquals(0f, Living.waveAngle(.5f), 0f)
         assertEquals(0f, Living.waveAngle(5f), 0f)
-        assertTrue(abs(Living.waveAngle(2.6f)) > .05f)
+        assertTrue(abs(Living.waveAngle(2.4f)) > .05f)
         assertEquals(listOf(false, false, false, true), (0..ChatUi.TOGETHER).map { Living.forChat(it).wave != null })
     }
 }
