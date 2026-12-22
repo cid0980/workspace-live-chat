@@ -19,17 +19,12 @@
             <!-- Holding the pull-down tile opens the app. -->
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES"/></intent-filter>
         </activity>
-        <activity android:name=".ShareActivity" android:exported="true" android:label="Blossom Bridge" android:theme="@android:style/Theme.Material.Light.NoActionBar">
-            <intent-filter>
-                <action android:name="android.intent.action.SEND"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <data android:mimeType="text/plain"/>
-            </intent-filter>
+        <activity android:name=".ShareActivity" android:exported="true" android:excludeFromRecents="true" android:label="Blossom Bridge" android:theme="@style/SharePanel">
             <intent-filter>
                 <action android:name="android.intent.action.SEND"/>
                 <action android:name="android.intent.action.SEND_MULTIPLE"/>
                 <category android:name="android.intent.category.DEFAULT"/>
-                <data android:mimeType="image/*"/>
+                <data android:mimeType="*/*"/>
             </intent-filter>
         </activity>
         <activity android:name=".SettingsActivity" android:exported="false" android:theme="@style/SlidingPage"/>

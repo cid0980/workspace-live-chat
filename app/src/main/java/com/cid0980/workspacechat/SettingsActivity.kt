@@ -40,13 +40,20 @@ import java.util.Locale
 class SettingsActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
     private val dark get() = Look.dark(this)
-    private val palette get() = Palette(dark)
+    /** Made once for a look: every row asks for its colours. */
+    private var paletteOf: Pair<Boolean, Shade>? = null
+    private var paletteMade = Palette(false)
+    private val palette: Palette get() {
+        val look = dark to Shade.chosen(this)
+        if (look != paletteOf) { paletteOf = look; paletteMade = Palette(look.first, shade = look.second) }
+        return paletteMade
+    }
     private val bg get() = palette.canvas
     private val ink get() = palette.ink
     private val muted get() = palette.muted
     private val groupFill get() = palette.surface
     private val hairline get() = tint(palette.line, 170)
-    private val switchOff get() = if (dark) Color.rgb(84, 66, 94) else Color.rgb(232, 208, 216)
+    private val switchOff get() = palette.tone(if (dark) Color.rgb(84, 66, 94) else Color.rgb(232, 208, 216))
     private val handler = Handler(Looper.getMainLooper())
     private val page get() = intent.getStringExtra(EXTRA_PAGE) ?: HOME
     private var scroll: ScrollView? = null
@@ -295,6 +302,7 @@ class SettingsActivity : Activity() {
 
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
+        ChatNames.load(this)
         @Suppress("DEPRECATION") if (savedInstanceState == null) overridePendingTransition(R.anim.page_in, R.anim.page_stay)
         show()
     }
@@ -466,7 +474,7 @@ class SettingsActivity : Activity() {
         val lastActivity = ActivityLog.shared(this).list().firstOrNull()
         val tiles = listOf(
             Tile(APPEARANCE, if (dark) IconDrawable.Kind.MOON else IconDrawable.Kind.SUN, "Appearance",
-                "Sakura · $theme" + (if (bubbles) " · bubbles" else "")),
+                "${Shade.chosen(this).label.substringBefore(' ')} · $theme" + (if (bubbles) " · bubbles" else "")),
             Tile(NOTIFICATIONS, IconDrawable.Kind.BELL, "Notifications",
                 if (prefs.getBoolean("notify_preview", true)) "Previews shown" else "Previews hidden"),
             Tile(VIBRATION, IconDrawable.Kind.VIBRATE, "Vibration", when {
@@ -529,7 +537,33 @@ class SettingsActivity : Activity() {
             }
             row.box.stateDescription = if (value == chosen) "Selected" else "Not selected"
         }
-        caption("Sakura pink by day, plum at night.")
+        section("Colour")
+        val shade = Shade.chosen(this)
+        for (offered in Shade.entries) {
+            val look = Palette(dark, shade = offered)
+            val row = line(offered.label, "", if (offered == shade) glyph(IconDrawable.Kind.CHECK, palette.accent) else null) {
+                if (offered != Shade.chosen(this)) { prefs.edit().putString(Shade.KEY, offered.key).apply(); show() }
+            }
+            // The page, a bubble and the accent of the shade, so that it can be judged before it is chosen.
+            val swatch = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            for (color in listOf(look.accent, look.bubble, look.sky)) swatch.addView(View(this).apply {
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color); setStroke(dp(1), palette.line) }
+            }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(4) })
+            row.box.addView(swatch, 0, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(10) })
+            row.box.stateDescription = if (offered == shade) "Selected" else "Not selected"
+        }
+        caption("The first dot is for buttons, the second for your messages, the third for the top of the chat.")
+
+        section("Picture at the top")
+        toggle("She moves", ChatUi.KEY_LIVING_HEADER, true, {
+            if (it) "Her hair sways, she blinks, and in Together she waves" else "The picture stands still"
+        })
+        toggle("Falling petals", ChatUi.KEY_HEADER_PETALS, true, {
+            if (it) "Sakura petals drift down behind her" else "Nothing falls behind her"
+        })
 
         section("Messages")
         toggle("Replies in bubbles", ChatUi.KEY_REPLY_BUBBLES, false, {

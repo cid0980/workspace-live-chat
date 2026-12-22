@@ -448,4 +448,16 @@ class ChatServerTest {
         assertTrue(AddressCheck.isBridgeAnswer(code, body))
         assertEquals(0L, ChatService.lastAgentSeenMs)
     }
+
+    @Test(timeout = 15_000)
+    fun aMessageEndsTheWaitAtOnce() {
+        val sender = Thread { Thread.sleep(600); inbox.add("user", "Are you there?") }
+        val before = System.nanoTime()
+        sender.start()
+        val heard = post("/chat/listen", JSONObject().put("after", 0).put("timeout_ms", 10_000)).body.getJSONArray("messages")
+        val waited = (System.nanoTime() - before) / 1_000_000
+        assertEquals("Are you there?", heard.getJSONObject(0).getString("text"))
+        // The wait has no clock of its own any more: without the wake-up this would take the full ten seconds.
+        assertTrue("$waited ms", waited in 500..5_000)
+    }
 }

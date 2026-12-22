@@ -11,29 +11,32 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Sakura palette shared by the chat and settings screens: blossom pink by day, plum night at night. */
-class Palette(dark: Boolean, strongBubbles: Boolean = false) {
-    val canvas = if (dark) Color.rgb(29, 21, 38) else Color.rgb(255, 246, 248)
-    val canvasEnd = if (dark) Color.rgb(36, 26, 46) else Color.rgb(255, 237, 242)
+class Palette(dark: Boolean, strongBubbles: Boolean = false, private val shade: Shade = Shade.SAKURA) {
+    /** A colour of the sakura look in the chosen shade, exactly as light as it was, so text stays as easy to read. */
+    fun tone(color: Int): Int = shade.of(color)
+
+    val canvas = tone(if (dark) Color.rgb(29, 21, 38) else Color.rgb(255, 246, 248))
+    val canvasEnd = tone(if (dark) Color.rgb(36, 26, 46) else Color.rgb(255, 237, 242))
     /** The page behind the chat at about mid-height, for what has to fade into it. */
-    val page = if (dark) Color.rgb(33, 24, 42) else Color.rgb(255, 241, 245)
+    val page = tone(if (dark) Color.rgb(33, 24, 42) else Color.rgb(255, 241, 245))
     /** The sky behind the picture on top, from the status bar down until it becomes the page. */
-    val sky = if (dark) Color.rgb(44, 28, 64) else Color.rgb(255, 208, 223)
-    val skyMid = if (dark) Color.rgb(50, 32, 66) else Color.rgb(255, 230, 238)
+    val sky = tone(if (dark) Color.rgb(44, 28, 64) else Color.rgb(255, 208, 223))
+    val skyMid = tone(if (dark) Color.rgb(50, 32, 66) else Color.rgb(255, 230, 238))
     /** Agent bubbles, cards and the composer. */
-    val surface = if (dark) Color.rgb(44, 33, 55) else Color.WHITE
+    val surface = tone(if (dark) Color.rgb(44, 33, 55) else Color.WHITE)
     /** Your bubbles run from [bubble] to [bubbleEnd]; text on them is [onBubble]. */
-    val bubble = if (strongBubbles) Color.rgb(94, 22, 52) else if (dark) Color.rgb(92, 44, 76) else Color.rgb(255, 214, 227)
-    val bubbleEnd = if (strongBubbles) Color.rgb(66, 14, 38) else if (dark) Color.rgb(84, 38, 70) else Color.rgb(255, 205, 221)
-    val onBubble = if (strongBubbles) Color.WHITE else if (dark) Color.rgb(255, 232, 240) else Color.rgb(74, 31, 48)
-    val chip = if (dark) Color.rgb(59, 40, 65) else Color.rgb(255, 230, 238)
-    val line = if (dark) Color.rgb(71, 51, 83) else Color.rgb(246, 211, 221)
-    val ink = if (dark) Color.rgb(248, 236, 242) else Color.rgb(74, 42, 52)
-    val muted = if (dark) Color.rgb(193, 168, 184) else Color.rgb(128, 96, 109)
-    val accent = if (dark) Color.rgb(245, 154, 182) else Color.rgb(194, 67, 107)
-    val accentSoft = if (dark) Color.rgb(76, 48, 70) else Color.rgb(255, 230, 238)
-    val onAccent = if (dark) Color.rgb(59, 14, 33) else Color.WHITE
+    val bubble = tone(if (strongBubbles) Color.rgb(94, 22, 52) else if (dark) Color.rgb(92, 44, 76) else Color.rgb(255, 214, 227))
+    val bubbleEnd = tone(if (strongBubbles) Color.rgb(66, 14, 38) else if (dark) Color.rgb(84, 38, 70) else Color.rgb(255, 205, 221))
+    val onBubble = tone(if (strongBubbles) Color.WHITE else if (dark) Color.rgb(255, 232, 240) else Color.rgb(74, 31, 48))
+    val chip = tone(if (dark) Color.rgb(59, 40, 65) else Color.rgb(255, 230, 238))
+    val line = tone(if (dark) Color.rgb(71, 51, 83) else Color.rgb(246, 211, 221))
+    val ink = tone(if (dark) Color.rgb(248, 236, 242) else Color.rgb(74, 42, 52))
+    val muted = tone(if (dark) Color.rgb(193, 168, 184) else Color.rgb(128, 96, 109))
+    val accent = tone(if (dark) Color.rgb(245, 154, 182) else Color.rgb(194, 67, 107))
+    val accentSoft = tone(if (dark) Color.rgb(76, 48, 70) else Color.rgb(255, 230, 238))
+    val onAccent = tone(if (dark) Color.rgb(59, 14, 33) else Color.WHITE)
     /** The lighter sakura of the flower button and the meters. */
-    val petal = if (dark) Color.rgb(245, 154, 182) else Color.rgb(217, 87, 126)
+    val petal = tone(if (dark) Color.rgb(245, 154, 182) else Color.rgb(217, 87, 126))
     val link = if (dark) Color.rgb(157, 189, 230) else Color.rgb(63, 111, 168)
     val online = if (dark) Color.rgb(134, 211, 168) else Color.rgb(63, 143, 102)
     val away = if (dark) Color.rgb(243, 195, 122) else Color.rgb(154, 107, 34)
@@ -50,11 +53,11 @@ class Palette(dark: Boolean, strongBubbles: Boolean = false) {
     val searchCurrent = Color.rgb(255, 176, 66)
     val searchInk = Color.rgb(58, 43, 48)
     /** The send button once there is something to send. */
-    val send = if (dark) Color.rgb(245, 154, 182) else Color.rgb(194, 67, 107)
+    val send = tone(if (dark) Color.rgb(245, 154, 182) else Color.rgb(194, 67, 107))
     /** The button that takes something away. */
     val danger = Color.rgb(229, 115, 115)
     /** A quoted message inside a reply: a light wash instead of a box. */
-    val quote = if (dark) Color.argb(15, 255, 255, 255) else Color.argb(20, 198, 80, 107)
+    val quote = if (dark) Color.argb(15, 255, 255, 255) else tone(Color.rgb(198, 80, 107)) and 0x00FFFFFF or (20 shl 24)
 }
 
 /** One step of the agent's optional task list. Display only; it is not proof of background work. */
@@ -371,6 +374,9 @@ object ChatUi {
     const val KEY_ROOMY_TEXT = "roomy_text"
     const val KEY_BOLD_TEXT = "bold_text"
     const val KEY_HIGH_CONTRAST = "high_contrast"
+    /** The character on top moves; petals fall behind her. */
+    const val KEY_LIVING_HEADER = "living_header"
+    const val KEY_HEADER_PETALS = "header_petals"
     const val KEY_CHAT_NOTIFICATIONS = "chat_notifications"
     const val KEY_QUIET_UNTIL = "chat_quiet_until"
 
@@ -469,7 +475,7 @@ object ChatUi {
      */
     fun newChatPrompt(url: String, token: String, note: String = "", chat: Int? = null): String = listOfNotNull(
         "Read the Blossom Bridge project handoff first:\nhttps://github.com/cid0980/workspace-live-chat/blob/main/AGENTS.md",
-        "This is my current phone chat connection${if (chat == null) "" else " for ${chatName(chat)} of the app"}. Use it to check /health, read the app's own guide at /guide, " +
+        "This is my current phone chat connection${if (chat == null) "" else " for ${chatNumber(chat)} of the app"}. Use it to check /health, read the app's own guide at /guide, " +
             "read and acknowledge my messages in /chat/unread, and reply in the app during this Arena turn. Do not put the token in Git or a URL. " +
             "If the tunnel is unavailable, tell me rather than claiming delivery.",
         "Stay in this turn and keep listening. I may take 10 to 40 minutes to answer. After every reply, keep waiting on /chat/listen " +
@@ -550,7 +556,38 @@ object ChatUi {
     /** Chat 1 keeps the settings keys it always had; the others get their own. */
     fun chatKey(key: String, chat: Int): String = when (chat) { 0 -> key; TOGETHER -> key + "_together"; else -> key + (chat + 1) }
 
-    fun chatName(chat: Int): String = if (chat == TOGETHER) "Together" else "Chat ${chat + 1}"
+    /** What the typing box holds at most. More than one message's worth is sent in [parts]. */
+    const val MAX_TYPED = 20_000
+    const val MAX_MESSAGE = 2000
+
+    /**
+     * A long text as messages the inbox takes, cut at a line or a word where there is one. Each part says which it
+     * is, so that an agent waits for the rest before it acts on the first.
+     */
+    fun parts(text: String): List<String> {
+        val whole = text.trim()
+        if (whole.length <= MAX_MESSAGE) return listOf(whole).filter { it.isNotEmpty() }
+        val room = MAX_MESSAGE - 20
+        val cut = ArrayList<String>()
+        var rest = whole
+        while (rest.length > room) {
+            val line = rest.lastIndexOf('\n', room)
+            val word = rest.lastIndexOf(' ', room)
+            var at = if (line > room / 2) line else if (word > room / 2) word else room
+            // Never between the two halves of one character.
+            if (rest[at - 1].isHighSurrogate()) at--
+            cut += rest.substring(0, at).trimEnd()
+            rest = rest.substring(at).trimStart(' ', '\n')
+        }
+        if (rest.isNotEmpty()) cut += rest
+        return cut.mapIndexed { index, part -> "Part ${index + 1} of ${cut.size}\n$part" }
+    }
+
+    /** What the app calls a chat for its agents. A name the user gave stays on the phone. */
+    fun chatNumber(chat: Int): String = if (chat == TOGETHER) "Together" else "Chat ${chat + 1}"
+
+    /** What the user sees: the name they gave the chat, or its number. */
+    fun chatName(chat: Int): String = ChatNames.own(chat) ?: chatNumber(chat)
 
     /** "first", "second", "third": which of the user's Arena chats a prompt is for. */
     fun ordinal(chat: Int): String = listOf("first", "second", "third").getOrElse(chat) { "${chat + 1}th" }

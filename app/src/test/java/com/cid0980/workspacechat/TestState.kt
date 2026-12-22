@@ -6,6 +6,7 @@ import android.content.Context
 internal object TestState {
     fun reset(app: Context) {
         for (name in listOf("inbox", "inbox2", "inbox3", "together", "settings", "session")) app.getSharedPreferences(name, 0).edit().clear().commit()
+        ChatNames.load(app)
         ChatService.current = 0
         ChatService.agentChat = 0
         for (side in ChatService.sides) {

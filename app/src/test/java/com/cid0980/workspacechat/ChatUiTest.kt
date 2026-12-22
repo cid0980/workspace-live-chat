@@ -504,4 +504,54 @@ class ChatUiTest {
     fun theToolCountWarnsAtFourFifthsAndAgainForTheLastTen() {
         assertEquals(listOf(0, 1, 1, 2, 2), listOf(199, 200, 239, 240, 250).map { ChatUi.toolLevel(it, 250) })
     }
+
+    @Test
+    fun everyShadeIsAsEasyToReadAsSakura() {
+        fun light(color: Int) = androidx.core.graphics.ColorUtils.calculateLuminance(color)
+        fun contrast(a: Int, b: Int) = (maxOf(light(a), light(b)) + .05) / (minOf(light(a), light(b)) + .05)
+        for (dark in listOf(false, true)) for (strong in listOf(false, true)) {
+            val home = Palette(dark, strong)
+            fun pairs(p: Palette) = listOf(p.ink to p.canvas, p.ink to p.surface, p.muted to p.canvas, p.muted to p.surface, p.accent to p.surface,
+                p.onAccent to p.send, p.onBubble to p.bubble, p.onBubble to p.bubbleEnd)
+            for (shade in Shade.entries) pairs(Palette(dark, strong, shade)).forEachIndexed { index, (front, back) ->
+                val wanted = pairs(home)[index].let { contrast(it.first, it.second) }
+                assertEquals("$shade dark=$dark pair $index", wanted, contrast(front, back), wanted * .04)
+            }
+        }
+        assertEquals(5, Shade.entries.map { Palette(false, shade = it).accent }.distinct().size)
+        // The colours stay whole: nothing turns see-through on the way.
+        assertEquals(255, Palette(true, shade = Shade.SKY).surface ushr 24)
+    }
+
+    @Test
+    fun aLongTextIsCutIntoPartsWithoutLosingAWord() {
+        assertEquals(listOf("Short"), ChatUi.parts(" Short "))
+        assertEquals(emptyList<String>(), ChatUi.parts("  "))
+        assertEquals(1, ChatUi.parts("x".repeat(2000)).size)
+        val words = (1..1500).joinToString(" ") { "word$it" }
+        val parts = ChatUi.parts(words)
+        assertTrue(parts.all { it.length <= ChatUi.MAX_MESSAGE })
+        assertTrue(parts.first().startsWith("Part 1 of ${parts.size}\n"))
+        assertEquals(words, parts.joinToString(" ") { it.substringAfter('\n') })
+        // With no space to cut at, and never through the middle of one character.
+        val signs = "\uD83C\uDF38".repeat(3001)
+        val cut = ChatUi.parts(signs).map { it.substringAfter('\n') }
+        assertEquals(signs, cut.joinToString(""))
+        assertTrue(cut.none { it.first().isLowSurrogate() })
+        assertTrue(ChatUi.parts("x".repeat(ChatUi.MAX_TYPED)).all { it.length <= ChatUi.MAX_MESSAGE })
+    }
+
+    @Test
+    fun aNameOfTheUsersOwnStaysOnThePhone() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        TestState.reset(app)
+        ChatNames.save(app, 1, "  Garden   app that is far too long ")
+        assertEquals("Garden app that is", ChatUi.chatName(1))
+        assertEquals("Chat 2", ChatUi.chatNumber(1))
+        assertFalse(AgentGuide.text(1, true).contains("Garden"))
+        assertTrue(AgentGuide.text(1, true).startsWith("Blossom Bridge: guide for the agent in Chat 2"))
+        assertFalse(ChatUi.newChatPrompt("https://example.com", "t", chat = 1).contains("Garden"))
+        ChatNames.save(app, 1, " ")
+        assertEquals("Chat 2", ChatUi.chatName(1))
+    }
 }

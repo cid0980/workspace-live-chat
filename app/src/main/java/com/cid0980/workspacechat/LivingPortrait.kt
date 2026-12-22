@@ -165,6 +165,10 @@ internal class LivingPortrait(context: Context, private val art: Bitmap, private
         cubicTo(-.75f, .35f, -.75f, -.6f, 0f, -1f)
         close()
     }
+    /** Whether petals fall behind her. */
+    var withPetals = true
+        set(value) { field = value; invalidate() }
+
     private var since = 0L
     private var seconds = 0f
 
@@ -200,7 +204,7 @@ internal class LivingPortrait(context: Context, private val art: Bitmap, private
         canvas.save()
         // She stands at the end of her place, on its lower edge.
         canvas.translate(width - paddingRight - w, height - paddingBottom - h)
-        petals(canvas, w, h)
+        if (withPetals) petals(canvas, w, h)
         living.net(seconds, w, h, net)
         canvas.drawBitmapMesh(art, Living.CELLS, Living.CELLS, net, 0, null, 0, paint)
         val closed = Living.blink(seconds)

@@ -5,4 +5,9 @@
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
     </style>
+    <!-- What opens when another app shares something: a panel over that app, which stays in sight. -->
+    <style name="SharePanel" parent="@style/SlidingPage">
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.45</item>
+    </style>
 </resources>
