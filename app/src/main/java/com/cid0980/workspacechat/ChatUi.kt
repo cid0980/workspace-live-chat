@@ -721,6 +721,12 @@ object ChatUi {
     fun textScale(choice: String?): Float = when (choice) { "small" -> .88f; "large" -> 1.18f; else -> 1f }
 
     private val hourMinute = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+    private val hourMinuteHalf = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+    /** Whether the phone shows 24 hours. Every time in the app follows it, so no two screens disagree. */
+    @Volatile var hours24 = true
+
+    fun time(timeMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        (if (hours24) hourMinute else hourMinuteHalf).format(Instant.ofEpochMilli(timeMs).atZone(zone))
     private val dayMonth = DateTimeFormatter.ofPattern("d MMM", Locale.US)
 
     /** "Today 19:13", "Yesterday 17:40", "14 Dec 21:05": when something on a list happened. */
@@ -732,7 +738,7 @@ object ChatUi {
             today.minusDays(1) -> "Yesterday"
             else -> dayMonth.format(then)
         }
-        return "$day ${hourMinute.format(then)}"
+        return "$day ${time(timeMs, zone)}"
     }
 
     /** The time alone for something that happened today, the day with it for anything older. */

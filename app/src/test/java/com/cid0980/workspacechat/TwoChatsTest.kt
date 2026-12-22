@@ -261,6 +261,9 @@ class TwoChatsTest {
         assertEquals("Today 15:03", ChatUi.dayTime(now - 30 * minute, now, ZoneOffset.UTC))
         assertEquals("Yesterday 15:33", ChatUi.dayTime(now - day, now, ZoneOffset.UTC))
         assertEquals("14 Dec 15:33", ChatUi.dayTime(now - 2 * day, now, ZoneOffset.UTC))
+        ChatUi.hours24 = false
+        assertEquals("3:03 PM", ChatUi.clock(now - 30 * minute, now, ZoneOffset.UTC))
+        ChatUi.hours24 = true
         assertEquals("15:03", ChatUi.clock(now - 30 * minute, now, ZoneOffset.UTC))
         assertEquals("Yesterday 15:33", ChatUi.clock(now - day, now, ZoneOffset.UTC))
     }
