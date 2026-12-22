@@ -298,6 +298,31 @@ class MainActivityTest {
     }
 
     @Test
+    fun backAtChatRootAsksBeforeExitingAndStayKeepsTheChatOpen() {
+        val controller = start()
+        val activity = controller.get()
+
+        @Suppress("DEPRECATION")
+        activity.onBackPressed()
+
+        val dialog = ShadowDialog.getLatestDialog() as android.app.AlertDialog
+        assertTrue(dialog.isShowing)
+        assertEquals("Leave this chat?", dialog.title.toString())
+        assertEquals("Stay", dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).text.toString())
+        assertEquals("Exit", dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).text.toString())
+        dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(activity.isFinishing)
+
+        @Suppress("DEPRECATION")
+        activity.onBackPressed()
+        val secondDialog = ShadowDialog.getLatestDialog() as android.app.AlertDialog
+        secondDialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(activity.isFinishing)
+    }
+
+    @Test
     fun aCircleThatWasLeftOpenClosesWithBackAndChangesNothing() {
         val controller = start()
         val root = contentOf(controller)

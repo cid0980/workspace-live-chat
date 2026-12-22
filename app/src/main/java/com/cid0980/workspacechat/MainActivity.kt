@@ -1,6 +1,7 @@
 package com.cid0980.workspacechat
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.Dialog
 import android.os.Bundle
 import android.content.*
@@ -2668,9 +2669,20 @@ class MainActivity : Activity() {
         handler.post(tick)
         syncHeaderAnimation()
     }
-    @Deprecated("Back closes the search bar before it leaves the chat")
+    @Deprecated("Back closes transient UI before asking to leave the chat")
     override fun onBackPressed() {
-        if (wheel != null) closeWheel() else if (searchBar.visibility == View.VISIBLE) closeSearch() else super.onBackPressed()
+        if (wheel != null) {
+            closeWheel()
+        } else if (searchBar.visibility == View.VISIBLE) {
+            closeSearch()
+        } else {
+            AlertDialog.Builder(this)
+                .setTitle("Leave this chat?")
+                .setMessage("Are you sure you want to leave this chat?")
+                .setNegativeButton("Stay", null)
+                .setPositiveButton("Exit") { _, _ -> finish() }
+                .show()
+        }
     }
     override fun onPause() { ChatService.chatVisible = false; handler.removeCallbacks(tick); closeWheel(); finishTyping(); (headerArt.drawable as? android.graphics.drawable.AnimationDrawable)?.stop(); saveDraft(); saveReadingPosition(); super.onPause() }
     override fun onDestroy() { openList?.dismiss(); chatSheet?.dismiss(); thumbnails.shutdownNow(); super.onDestroy() }
