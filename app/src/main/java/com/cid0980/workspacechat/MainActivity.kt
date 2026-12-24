@@ -246,6 +246,8 @@ class MainActivity : Activity() {
     /** The newest reply that was read aloud, so the same words are not spoken twice. */
     private var readAloudId = 0L
     private lateinit var talkButton: ImageView
+    /** Shown while a reply is being read, so the reading can be stopped from the page. */
+    private lateinit var readingBar: LinearLayout
     /** 1 while a call is running in this chat, so the button is only redrawn when that changes. */
     private var talkLook = -1
     /** Android is asking for the microphone because a call was asked for, not the box. */
@@ -391,6 +393,8 @@ class MainActivity : Activity() {
                 lastRevision = inbox.revision; render(inbox)
             }
             show(typingRow, online && ChatUi.replyComing(now, presence, lastUserAckMs, agentRepliedSince))
+            // What is being read can always be stopped, and the bar goes when the reading does.
+            if (::readingBar.isInitialized) show(readingBar, aloud.speaking)
             // Each agent's steps stay in its own chat.
             renderTasks(!shared && online && presence == ChatUi.Presence.WORKING)
             handler.postDelayed(this, 850)
@@ -943,6 +947,17 @@ class MainActivity : Activity() {
             setOnClickListener { urgentOn = false; updateComposer() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
         compose.addView(urgentBar, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
+        // While a reply is being read there is always a way to stop it.
+        readingBar = row().apply {
+            background = bg(c.accentSoft, 16); setPadding(dp(12), 0, dp(2), 0); visibility = View.GONE
+        }
+        readingBar.addView(label("Reading aloud", 12.5f, c.accent, true).apply {
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        readingBar.addView(icon(IconDrawable.Kind.STOP, c.accent, "Stop reading").apply {
+            press { aloud.stop(); updateComposer(); show(readingBar, false) }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        compose.addView(readingBar, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
         // The message being answered, shown until the answer is sent or the reply is cancelled.
         quoteBar = row().apply { background = bg(c.chip, 16); setPadding(dp(12), dp(6), dp(2), dp(6)); visibility = View.GONE }
         quoteBar.addView(View(this).apply { background = bg(c.accent, 2) }, LinearLayout.LayoutParams(dp(3), dp(30)).apply { marginEnd = dp(9) })

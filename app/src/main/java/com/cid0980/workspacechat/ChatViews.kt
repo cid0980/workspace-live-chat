@@ -36,7 +36,7 @@ import kotlin.math.abs
 // Small drawn pieces of the chat screen. Every icon is a shape, so nothing depends on a font glyph.
 
 internal class IconDrawable(private val kind: Kind, color: Int, private val stroke: Float) : Drawable() {
-    enum class Kind { SEND, PLUS, CLOSE, MENU, UP, DOWN, SEARCH, REPLY, COPY, SETTINGS, MOON, SUN, FILE, URGENT, PICTURE, NEXT, CHECK, SELECT, EDIT, BELL, LINK, PULSE, FOLDER, UPDATE, INFO, CLOCK, VIBRATE, RULES, SAVED, STAR, VOICE, MIC }
+    enum class Kind { SEND, PLUS, CLOSE, MENU, UP, DOWN, SEARCH, REPLY, COPY, SETTINGS, MOON, SUN, FILE, URGENT, PICTURE, NEXT, CHECK, SELECT, EDIT, BELL, LINK, PULSE, FOLDER, UPDATE, INFO, CLOCK, VIBRATE, RULES, SAVED, STAR, VOICE, MIC, STOP }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; strokeWidth = stroke; this.color = color
@@ -82,6 +82,12 @@ internal class IconDrawable(private val kind: Kind, color: Int, private val stro
                 // A loudspeaker with two sound waves.
                 lines(canvas, x - u, y - u * .35f, x - u * .55f, y - u * .35f, x, y - u * .85f, x, y + u * .85f, x - u * .55f, y + u * .35f, x - u, y + u * .35f, x - u, y - u * .35f)
                 for (size in listOf(.45f, .9f)) canvas.drawArc(RectF(x + u * .15f - u * size, y - u * size, x + u * .15f + u * size, y + u * size), -42f, 84f, false, paint)
+            }
+            Kind.STOP -> {
+                // A filled square: the mark for stopping what is playing.
+                paint.style = Paint.Style.FILL
+                canvas.drawRoundRect(RectF(x - u * .85f, y - u * .85f, x + u * .85f, y + u * .85f), u * .3f, u * .3f, paint)
+                paint.style = Paint.Style.STROKE
             }
             Kind.MIC -> {
                 // A microphone: its round body, the arm under it, and the stem.

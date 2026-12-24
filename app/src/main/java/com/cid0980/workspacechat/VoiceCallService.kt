@@ -27,6 +27,7 @@ class VoiceCallService : Service() {
     companion object {
         const val ACTION_START = "com.cid0980.workspacechat.action.TALK_START"
         const val ACTION_END = "com.cid0980.workspacechat.action.TALK_END"
+        const val ACTION_HUSH = "com.cid0980.workspacechat.action.TALK_HUSH"
         const val EXTRA_CHAT = "chat"
         private const val CHANNEL = "talking"
         private const val NOTIFICATION = 41
@@ -79,6 +80,8 @@ class VoiceCallService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_END -> { hangUp(); return START_NOT_STICKY }
+            // The voice stops where it is; the call goes on and waits for the user.
+            ACTION_HUSH -> aloud.stop()
             ACTION_START -> if (!started) {
                 started = true
                 chat = intent.getIntExtra(EXTRA_CHAT, 0).coerceIn(0, ChatUi.TOGETHER)
@@ -237,6 +240,10 @@ class VoiceCallService : Service() {
             this, 1, Intent(this, VoiceCallService::class.java).setAction(ACTION_END),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val hush = PendingIntent.getService(
+            this, 2, Intent(this, VoiceCallService::class.java).setAction(ACTION_HUSH),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         return Notification.Builder(this, CHANNEL)
             .setContentTitle("Talking with your agent")
             .setContentText(note ?: "Say what you want; a pause sends it. Replies are spoken.")
@@ -244,6 +251,12 @@ class VoiceCallService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openIt)
+            .addAction(
+                Notification.Action.Builder(
+                    android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_pause),
+                    "Stop the voice", hush,
+                ).build(),
+            )
             .addAction(
                 Notification.Action.Builder(
                     android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_btn_speak_now),

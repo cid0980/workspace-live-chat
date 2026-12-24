@@ -674,31 +674,32 @@ class SettingsActivity : Activity() {
             if (it) "A new reply is spoken as it arrives, with the phone's own voice"
             else "Replies arrive silently; hold one to read it aloud"
         })
+        // Every voice the phone has, by name, each played when it is tapped; the one you keep is ticked.
         section("The voice you hear")
-        val preview = "Hello. This is how your replies will sound. Shall we go on?"
-        var offered = emptyList<android.speech.tts.Voice>()
-        lateinit var pick: Line
-        pick = line("Answering voice", "Tap for the next voice this phone offers", glyph(IconDrawable.Kind.VOICE, muted)) {
-            if (offered.isEmpty()) { say(pick, "The phone is still finding its voices. Tap again in a moment."); return@line }
-            val current = offered.indexOfFirst { it.name == VoiceChoice.chosen(this@SettingsActivity) }
-            val next = offered[(current + 1) % offered.size]
-            VoiceChoice.save(this@SettingsActivity, next.name)
-            val said = VoiceChoice.label(next, offered.indexOf(next))
-            pick.rest = "$said · tap for the next"
-            pick.detail.text = pick.rest
-            say(pick, "This one says")
-            previewer.refreshVoice()
-            previewer.read(preview)
-        }
+        val preview = "Hello. This is how I will answer you. Say something, and I will reply."
+        val waiting = line("The phone's voices", "Looking for them…", glyph(IconDrawable.Kind.VOICE, muted), null)
         VoiceChoice.list(this) { found -> runOnUiThread {
-            offered = found
-            val current = found.indexOfFirst { it.name == VoiceChoice.chosen(this@SettingsActivity) }
-            pick.rest = when {
-                current >= 0 -> VoiceChoice.label(found[current], current) + " · tap for the next"
-                found.isEmpty() -> "This phone has no voices to choose from"
-                else -> "Tap to hear the finest one this phone has"
+            if (page != VOICE) return@runOnUiThread
+            val chosen = VoiceChoice.chosen(this@SettingsActivity)
+            waiting.rest = if (found.isEmpty()) {
+                "This phone has no voices to choose from"
+            } else {
+                "Tap a voice to hear it and keep it"
             }
-            pick.detail.text = pick.rest
+            waiting.detail.text = waiting.rest
+            for ((index, voice) in found.withIndex()) {
+                val name = voice.name
+                val label = VoiceChoice.label(voice, index)
+                val kept = name == chosen
+                line(label, if (kept) "Kept for reading replies" else "Tap to hear it, and to keep it",
+                    glyph(if (kept) IconDrawable.Kind.CHECK else IconDrawable.Kind.VOICE, if (kept) palette.accent else muted)) {
+                    VoiceChoice.save(this@SettingsActivity, name)
+                    previewer.refreshVoice()
+                    previewer.read(preview)
+                    // The tick moves to the voice just kept.
+                    show()
+                }
+            }
         } }
         caption(
             "A call hears on the phone itself, with a small speech model carried inside the app: the " +
