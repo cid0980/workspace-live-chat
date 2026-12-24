@@ -342,7 +342,7 @@ class SettingsActivity : Activity() {
         handler.removeCallbacks(statusTick); handler.post(statusTick)
     }
     override fun onPause() { awake = false; greeting?.moving = false; handler.removeCallbacks(statusTick); super.onPause() }
-    override fun onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy() }
+    override fun onDestroy() { handler.removeCallbacksAndMessages(null); previewer.close(); super.onDestroy() }
 
     /** The status row is read-only; it follows the bridge while this screen is open. */
     private fun refreshStatus() {
@@ -652,6 +652,9 @@ class SettingsActivity : Activity() {
         caption("Button ticks also follow the phone's own touch feedback setting.")
     }
 
+    /** Reads a line aloud from this page, so a voice can be tried before it is kept. */
+    private val previewer by lazy { ReadAloud(this) { notice("The phone has no voice to read with") } }
+
     private fun voicePage() {
         section("Your words")
         toggle("Microphone beside Send", ChatUi.KEY_VOICE_INPUT, true, {
@@ -671,6 +674,32 @@ class SettingsActivity : Activity() {
             if (it) "A new reply is spoken as it arrives, with the phone's own voice"
             else "Replies arrive silently; hold one to read it aloud"
         })
+        section("The voice you hear")
+        val preview = "Hello. This is how your replies will sound. Shall we go on?"
+        var offered = emptyList<android.speech.tts.Voice>()
+        lateinit var pick: Line
+        pick = line("Answering voice", "Tap for the next voice this phone offers", glyph(IconDrawable.Kind.VOICE, muted)) {
+            if (offered.isEmpty()) { say(pick, "The phone is still finding its voices. Tap again in a moment."); return@line }
+            val current = offered.indexOfFirst { it.name == VoiceChoice.chosen(this@SettingsActivity) }
+            val next = offered[(current + 1) % offered.size]
+            VoiceChoice.save(this@SettingsActivity, next.name)
+            val said = VoiceChoice.label(next, offered.indexOf(next))
+            pick.rest = "$said · tap for the next"
+            pick.detail.text = pick.rest
+            say(pick, "This one says")
+            previewer.refreshVoice()
+            previewer.read(preview)
+        }
+        VoiceChoice.list(this) { found -> runOnUiThread {
+            offered = found
+            val current = found.indexOfFirst { it.name == VoiceChoice.chosen(this@SettingsActivity) }
+            pick.rest = when {
+                current >= 0 -> VoiceChoice.label(found[current], current) + " · tap for the next"
+                found.isEmpty() -> "This phone has no voices to choose from"
+                else -> "Tap to hear the finest one this phone has"
+            }
+            pick.detail.text = pick.rest
+        } }
         caption(
             "The phone's speech service does this: no key and no account, and no bill for you. " +
                 "Switching off Words from the phone alone lets that service hear the audio, which is what " +

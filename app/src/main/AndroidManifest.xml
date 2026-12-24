@@ -17,6 +17,8 @@
          writes them down. Both are the phone's own, so no key, no account and no bill; the switch that
          keeps the words on the phone is in Settings, Voice. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- A call keeps the microphone open while the app is put away, so it is a foreground service with that type. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <!-- The phone's own voices, for reading a reply aloud, and its speech service, for hearing one. -->
     <queries>
         <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
@@ -39,6 +41,9 @@
         <activity android:name=".SettingsActivity" android:exported="false" android:theme="@style/SlidingPage"/>
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.fileprovider" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths"/></provider>
         <service android:name=".ChatService" android:exported="false" android:foregroundServiceType="dataSync"/>
+        <!-- Talking like a call: the microphone stays open and replies are spoken. Started only from the chat
+             screen, by the Talk button, and ended from its notification. Not exported. -->
+        <service android:name=".VoiceCallService" android:exported="false" android:foregroundServiceType="microphone"/>
         <!-- Reply and Mark as read on the reply notification. Not exported: only this app's own notification reaches it. -->
         <receiver android:name=".NotificationReplyReceiver" android:exported="false"/>
         <!-- Copy on the widget and on the "address is live" notification. Not exported: only this app's own widget and notification reach it. -->

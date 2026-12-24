@@ -245,6 +245,11 @@ class MainActivity : Activity() {
     private var spokenSoFar = ""
     /** The newest reply that was read aloud, so the same words are not spoken twice. */
     private var readAloudId = 0L
+    private lateinit var talkButton: ImageView
+    /** 1 while a call is running in this chat, so the button is only redrawn when that changes. */
+    private var talkLook = -1
+    /** Android is asking for the microphone because a call was asked for, not the box. */
+    private var pendingTalk = false
     private var searchIndex = -1
     private val dayKeyFormat = SimpleDateFormat("yyyyMMdd", Locale.US)
     private val dayTextFormat = SimpleDateFormat("EEE, d MMM", Locale.getDefault())
@@ -809,6 +814,10 @@ class MainActivity : Activity() {
         fun round(kind: IconDrawable.Kind, description: String) = icon(kind, c.ink, description).apply {
             background = InsetDrawable(oval(c.surface), dp(6))
         }
+        // Talking like a call: one tap starts it, the same button ends it.
+        talkButton = round(IconDrawable.Kind.VOICE, "Talk with your agent").apply { press { toggleTalking() } }
+        top.addView(talkButton, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = -dp(4) })
+        talkLook = -1
         top.addView(round(IconDrawable.Kind.SEARCH, "Search this chat").apply { press { openSearch() } },
             LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = -dp(4) })
         top.addView(round(IconDrawable.Kind.MENU, "Menu").apply { press { showMenu(it) } },
@@ -1173,6 +1182,19 @@ class MainActivity : Activity() {
             setText(quoteWords, quote.text)
             quoteClose.contentDescription = "Cancel the reply"
         }
+        if (::talkButton.isInitialized) {
+            val talking = VoiceCallService.running && VoiceCallService.callChat == chat
+            val look = if (talking) 1 else 0
+            if (look != talkLook) {
+                talkLook = look
+                talkButton.setImageDrawable(IconDrawable(
+                    if (talking) IconDrawable.Kind.MIC else IconDrawable.Kind.VOICE, c.ink, dp(2).toFloat(),
+                ))
+                talkButton.background = InsetDrawable(oval(if (talking) c.accent else c.surface), dp(6))
+                if (talking) talkButton.setColorFilter(c.onAccent) else talkButton.clearColorFilter()
+                talkButton.contentDescription = if (talking) "End talking" else "Talk with your agent"
+            }
+        }
         if (::micButton.isInitialized) {
             val listening = voice?.isListening == true
             show(micButton, voiceOnComposer())
@@ -1193,6 +1215,29 @@ class MainActivity : Activity() {
             }
             if (input.hint?.toString() != hint) input.hint = hint
         }
+    }
+
+    /** Starts a call, or ends the one running: the microphone stays open and replies are spoken. */
+    private fun toggleTalking() {
+        if (VoiceCallService.running) {
+            VoiceCallService.end(this)
+            updateComposer()
+            Toast.makeText(this, "Talking ended", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!VoiceCallService.possible(this)) {
+            Toast.makeText(this, VoiceInput.NO_SPEECH_SERVICE, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            pendingTalk = true
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), MIC_PERMISSION)
+            return
+        }
+        saveDraft()
+        VoiceCallService.start(this, chat)
+        Toast.makeText(this, "Talking. A pause sends what you said; replies are spoken.", Toast.LENGTH_LONG).show()
+        updateComposer()
     }
 
     /** The microphone is on the typing box unless Settings, Voice switches it off. */
@@ -1257,11 +1302,17 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != MIC_PERMISSION) return
-        if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) speakMessage()
-        else Toast.makeText(
-            this, "The microphone is not allowed, so words cannot be heard. Android's Settings for this app can allow it.",
-            Toast.LENGTH_LONG,
-        ).show()
+        if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            // The microphone was wanted for a call if a call was asked for; otherwise for the box.
+            if (pendingTalk) { pendingTalk = false; toggleTalking() } else speakMessage()
+        }
+        else {
+            pendingTalk = false
+            Toast.makeText(
+                this, "The microphone is not allowed, so words cannot be heard. Android's Settings for this app can allow it.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
     }
     /** Remember the first visible message, not the agent's read/ack state. */
     private fun saveReadingPosition() {
