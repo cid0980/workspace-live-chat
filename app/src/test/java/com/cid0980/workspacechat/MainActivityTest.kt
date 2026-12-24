@@ -1540,7 +1540,7 @@ class MainActivityTest {
         assertEquals("", ReadAloud.words("```\ncode\n```"))
         // A list is one sentence rather than a list read out.
         assertEquals("First, second, and third.", ReadAloud.words("- First\n- Second\n- Third"))
-        assertEquals("Two of them, and the last.", ReadAloud.words("- Two of them\n- the last"))
+        assertEquals("Two of them and the last.", ReadAloud.words("- Two of them\n- the last"))
     }
 
     @Test
