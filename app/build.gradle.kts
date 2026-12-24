@@ -55,6 +55,8 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
     // SSH for the second route (localhost.run). Used only when its switch in Settings is on.
     implementation("com.github.mwiede:jsch:2.28.9")
+    // Hearing on the phone itself, for a call: the words are recognised here and nothing is sent anywhere.
+    implementation("com.alphacephei:vosk-android:0.3.75")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
 }

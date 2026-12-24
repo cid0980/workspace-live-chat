@@ -57,6 +57,8 @@ class VoiceCallService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var chat = -1
     private var voice: VoiceInput? = null
+    /** Hearing on the phone itself: the microphone is opened once and the app decides where sentences end. */
+    private var onDevice: OnDeviceVoice? = null
     private var lastReply = 0L
     private var started = false
     private val aloud by lazy { ReadAloud(this) { note("The phone has no voice to answer with") } }
@@ -92,13 +94,40 @@ class VoiceCallService : Service() {
         val inbox = ChatService.sharedInbox(this, chat)
         // Whatever was said before the call started is not read back to the user.
         lastReply = newestReply(inbox)
+        handler.post(watchReplies)
+        if (OnDeviceVoice.available(this)) {
+            // The words live inside the app; they are copied to the phone's storage once, before the first call.
+            OnDeviceVoice.prepare(
+                this,
+                progress = { note(it) },
+                done = { ready -> if (chat < 0) Unit else if (ready) startOnDevice() else startSystem() },
+            )
+        } else startSystem()
+    }
+
+    /** The call as it should be: the microphone opened once, nothing chimes, nothing restarts it. */
+    private fun startOnDevice() {
+        val engine = OnDeviceVoice(
+            context = this,
+            heard = { words, done -> onHeard(words, done) },
+            changed = { listening, problem ->
+                if (!listening && problem != null) note(problem)
+            },
+        )
+        onDevice = engine
+        engine.start()
+        note(null)
+    }
+
+    /** The phone has no words of its own built into the app: fall back to its speech service. */
+    private fun startSystem() {
+        if (onDevice != null) return
         voice = VoiceInput(
             context = this,
             heard = { words, done -> onHeard(words, done) },
             changed = { listening, problem -> stateChanged(listening, problem) },
         )
         listenAgain()
-        handler.post(watchReplies)
     }
 
     private fun preferences() = getSharedPreferences("settings", MODE_PRIVATE)
@@ -183,6 +212,8 @@ class VoiceCallService : Service() {
         handler.removeCallbacksAndMessages(null)
         voice?.close()
         voice = null
+        onDevice?.close()
+        onDevice = null
         aloud.stop()
         runCatching { aloud.close() }
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -190,7 +221,7 @@ class VoiceCallService : Service() {
     }
 
     /** A failed microphone is never a silent call: the notification says what went wrong. */
-    private fun note(problem: String) {
+    private fun note(problem: String?) {
         if (chat < 0) return
         runCatching {
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(

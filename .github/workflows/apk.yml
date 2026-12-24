@@ -40,6 +40,18 @@ jobs:
           cd cloudflared-src
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o ../app/src/main/jniLibs/arm64-v8a/libcloudflared.so ./cmd/cloudflared
 
+      # The words a call hears with travel inside the app, so they work with no network and no key.
+      # The model is Vosk's small Indian-English model (Apache-2.0), pinned by its exact digest; it is
+      # unpacked into the assets here and never committed, so the repository stays small.
+      - name: Put the on-phone speech model into the app
+        run: |
+          curl -sSLo "$RUNNER_TEMP/speech-model.zip" https://alphacephei.com/vosk/models/vosk-model-small-en-in-0.4.zip
+          echo "20663dcac4d5cb783a579c54d98339344a688e4ec6e1b4a4b059fd1235454cc7  $RUNNER_TEMP/speech-model.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/speech-model.zip" -d "$RUNNER_TEMP/model"
+          mkdir -p app/src/main/assets
+          cp -r "$RUNNER_TEMP/model/vosk-model-small-en-in-0.4" app/src/main/assets/model-en-in
+          du -sh app/src/main/assets/model-en-in
+
       - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
         with:
           distribution: temurin

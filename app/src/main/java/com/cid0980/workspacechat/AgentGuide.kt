@@ -56,7 +56,7 @@ internal object AgentGuide {
         - The user can give a chat a name of their own. You are not told it: for you it stays ${ChatUi.chatNumber(chat)}. If they mention a chat you do not know, ask which number it has.
         - A message can carry reply_to (what it answers), urgent (a label, not an alarm) and edited_ms (the user corrected it: read it again, act on the new wording and acknowledge again).
         - The user may speak instead of typing, and may talk to you like a phone call (the Talk button in the chat). Either way what arrives is ordinary text from the phone's own speech service, and it is read here as normal messages.
-        - In a call the microphone stays open and every pause sends what was said as its own message, so a few short messages often arrive in a row within seconds. Read them together before you answer, and answer once rather than replying to each part.
+        - In a call the phone hears with its own speech model, kept open for the whole call, and every pause sends what was said as its own message, so a few short messages often arrive in a row within seconds. Read them together before you answer, and answer once rather than replying to each part.
         - Speech is heard, not typed: a name, a number or a piece of code can come out wrong. If one of them matters and looks odd, ask in one short line instead of guessing.
         - What you write may be spoken aloud as it arrives. Lead with the answer, keep to plain sentences, and remember that a list is read as one sentence, a code box is not read out at all, and columns, tables and arrows make no sense to the ear. Say a result in words as well as in a code box.
         - "Attachment: ... Download with GET /attachments/read?id=N" is a file the user chose for you.

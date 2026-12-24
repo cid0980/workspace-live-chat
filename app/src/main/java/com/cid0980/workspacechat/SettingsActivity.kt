@@ -701,11 +701,12 @@ class SettingsActivity : Activity() {
             pick.detail.text = pick.rest
         } }
         caption(
-            "The phone's speech service does this: no key and no account, and no bill for you. " +
-                "Switching off Words from the phone alone lets that service hear the audio, which is what " +
-                "makes names and unusual words come out right; with it on, everything stays on the phone. " +
-                "The app listens and the app speaks, never a model, so every model that connects to Blossom " +
-                "Bridge gets the same voice and no agent has to be told about it.",
+            "A call hears on the phone itself, with a small speech model carried inside the app: the " +
+                "microphone opens once, nothing chimes, and nothing is sent anywhere. The microphone beside " +
+                "Send uses the phone's speech service instead, where Words from the phone alone decides " +
+                "whether it may help with the words. Either way there is no key, no account and no bill, " +
+                "and the app listens and speaks, never a model, so every model that connects to Blossom " +
+                "Bridge gets the same voice.",
         )
     }
 
