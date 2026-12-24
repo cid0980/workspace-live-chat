@@ -673,10 +673,11 @@ class SettingsActivity : Activity() {
         })
         section("Your agent's words")
         toggle("Read replies aloud", ChatUi.KEY_VOICE_SPEAK, false, {
-            if (it) "A new reply is spoken as it arrives, with the phone's own voice"
+            if (it) "A new reply is spoken as it arrives, with the voice carried in the app"
             else "Replies arrive silently; hold one to read it aloud"
         })
-        // The voice carried in the app speaks first; the phone's own voices come after it, as a choice.
+        // One voice, carried in the app. The phone's own voices are not listed here any more: the user asked
+        // for the app's voice alone. VoiceChoice is still what a reading falls back to if this voice is missing.
         section("The voice you hear")
         val preview = "Hello. This is how I will answer you. Say something, and I will reply."
         if (OnDeviceSpeech.available(this)) {
@@ -685,33 +686,13 @@ class SettingsActivity : Activity() {
                 previewer.refreshVoice()
                 previewer.read(preview)
             }
+        } else {
+            line("The voice in the app", "Missing from this build, so there is nothing to hear here",
+                glyph(IconDrawable.Kind.VOICE, muted), null)
         }
-        val waiting = line("The phone's voices", "Looking for them…", glyph(IconDrawable.Kind.VOICE, muted), null)
-        VoiceChoice.list(this) { found -> runOnUiThread {
-            if (page != VOICE) return@runOnUiThread
-            val chosen = VoiceChoice.chosen(this@SettingsActivity)
-            waiting.rest = if (found.isEmpty()) {
-                "This phone has no voices to choose from"
-            } else {
-                "Tap a voice to hear it and keep it"
-            }
-            waiting.detail.text = waiting.rest
-            for ((index, voice) in found.withIndex()) {
-                val name = voice.name
-                val label = VoiceChoice.label(voice, index)
-                val kept = name == chosen
-                line(label, if (kept) "Kept for reading replies" else "Tap to hear it, and to keep it",
-                    glyph(if (kept) IconDrawable.Kind.CHECK else IconDrawable.Kind.VOICE, if (kept) palette.accent else muted)) {
-                    VoiceChoice.save(this@SettingsActivity, name)
-                    previewer.refreshVoice()
-                    previewer.read(preview)
-                    // The tick moves to the voice just kept.
-                    show()
-                }
-            }
-        } }
         caption(
-            "A call hears on the phone itself, with a small speech model carried inside the app: the " +
+            "One voice only, carried inside the app, so there is no list to choose from and nothing to set up. " +
+                "A call hears on the phone itself, with a small speech model carried inside the app: the " +
                 "microphone opens once, nothing chimes, and nothing is sent anywhere. The microphone beside " +
                 "Send uses the phone's speech service instead, where Words from the phone alone decides " +
                 "whether it may help with the words. Either way there is no key, no account and no bill, " +
