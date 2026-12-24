@@ -395,6 +395,8 @@ object ChatUi {
     const val KEY_VOICE_OFFLINE = "voice_offline"
     const val KEY_VOICE_SEND = "voice_send"
     const val KEY_VOICE_SPEAK = "voice_speak"
+    /** A longer quiet before a sentence counts as finished, so the user can breathe in the middle of it. */
+    const val KEY_VOICE_BREATH = "voice_breath"
 
     /** A new reply writes itself out word after word. On unless Settings switches it off. */
     const val KEY_TYPE_OUT = "type_out"

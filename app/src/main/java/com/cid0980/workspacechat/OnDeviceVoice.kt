@@ -53,7 +53,7 @@ internal class OnDeviceVoice(
                 // Wait longer before calling a sentence finished, so a breath or a slow word does not
                 // cut the user off in the middle of it. The model's default ends after half a second.
                 runCatching { setEndpointerMode(Recognizer.EndpointerMode.LONG) }
-                runCatching { setEndpointerDelays(5.0f, 1.2f, 30.0f) }
+                runCatching { setEndpointerDelays(5.0f, quiet(context), 60.0f) }
             }
         }.getOrElse {
             changed(false, "The phone's own speech could not be started.")
@@ -150,6 +150,12 @@ internal class OnDeviceVoice(
         }
         throw IOException("The microphone could not be opened.")
         return record
+    }
+
+    /** How long a quiet has to last before a sentence is finished. Long enough to breathe, if asked. */
+    private fun quiet(context: Context): Float {
+        val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        return if (prefs.getBoolean(ChatUi.KEY_VOICE_BREATH, false)) 3.0f else 1.6f
     }
 
     private fun openModel(): Model {

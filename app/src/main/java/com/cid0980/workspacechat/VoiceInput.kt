@@ -79,8 +79,11 @@ internal class VoiceInput(
         putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, offlineOnly)
         putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
         // A spoken message is often a few short sentences: a pause finishes one and listening goes on.
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+        // A pause in the middle of a thought must not end the words; the switch in Settings decides how patient.
+        val quiet = if (context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                .getBoolean(ChatUi.KEY_VOICE_BREATH, false)) 3000L else 1800L
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, quiet)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, quiet)
         putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
     }
 

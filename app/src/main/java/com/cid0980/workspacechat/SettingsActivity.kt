@@ -667,6 +667,10 @@ class SettingsActivity : Activity() {
             if (it) "Nothing leaves the phone, and unusual names come out plainer"
             else "The phone's speech service may help with the words, which hears names better"
         })
+        toggle("Give me time to breathe", ChatUi.KEY_VOICE_BREATH, false, {
+            if (it) "A pause of three seconds is allowed in the middle of a sentence"
+            else "A pause of about a second and a half ends the sentence"
+        })
         toggle("Send when you stop talking", ChatUi.KEY_VOICE_SEND, false, {
             if (it) "The words go as soon as you pause, without waiting for a tap"
             else "The words wait in the box for you to read and send"
