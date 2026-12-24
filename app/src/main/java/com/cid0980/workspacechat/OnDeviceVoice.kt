@@ -151,7 +151,6 @@ internal class OnDeviceVoice(
             record.release()
         }
         throw IOException("The microphone could not be opened.")
-        return record
     }
 
     /** How long a quiet has to last before a sentence is finished. Long enough to breathe, if asked. */
