@@ -130,9 +130,12 @@ class BootAndTileTest {
         val tile = info.services!!.single { it.name == BridgeTile::class.java.name }
         assertEquals("android.permission.BIND_QUICK_SETTINGS_TILE", tile.permission)
         assertEquals("Blossom Bridge", packages.getServiceInfo(ComponentName(app, BridgeTile::class.java), 0).loadLabel(packages).toString())
-        // The app still asks for nothing that reads the screen, messages or the camera.
+        // Talking needs the microphone, and the user asked for exactly that on 2026-12-24. It is opened only
+        // while the microphone in the chat is on, never by itself and never in the background on its own.
         val asked = info.requestedPermissions!!.toList()
-        for (never in listOf("CAMERA", "READ_SMS", "RECEIVE_SMS", "SEND_SMS", "BIND_ACCESSIBILITY_SERVICE", "RECORD_AUDIO", "READ_CONTACTS")) {
+        assertTrue("android.permission.RECORD_AUDIO" in asked)
+        // The app still asks for nothing that reads the screen, messages, the camera or the address book.
+        for (never in listOf("CAMERA", "READ_SMS", "RECEIVE_SMS", "SEND_SMS", "BIND_ACCESSIBILITY_SERVICE", "READ_CONTACTS")) {
             assertTrue(never, asked.none { it.endsWith(".$never") })
         }
     }
