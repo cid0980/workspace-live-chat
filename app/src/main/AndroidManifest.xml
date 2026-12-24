@@ -13,8 +13,15 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
     <!-- Lets a bridge that was on come back after the phone restarts. It has a switch in Settings, Keep running. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
-    <!-- The phone's own voices, for reading a reply aloud. -->
-    <queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>
+    <!-- Talking: the microphone turns the user's own words into a message, and the phone's speech service
+         writes them down. Both are the phone's own, so no key, no account and no bill; the switch that
+         keeps the words on the phone is in Settings, Voice. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- The phone's own voices, for reading a reply aloud, and its speech service, for hearing one. -->
+    <queries>
+        <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
+        <intent><action android:name="android.speech.RecognitionService"/></intent>
+    </queries>
     <application android:label="Blossom Bridge" android:icon="@drawable/workspace_avatar" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:usesCleartextTraffic="false" android:allowBackup="false">
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

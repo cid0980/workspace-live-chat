@@ -107,6 +107,7 @@ class SettingsActivity : Activity() {
         const val ACTIVITY = "activity"
         const val HISTORY = "history"
         const val VIBRATION = "vibration"
+        const val VOICE = "voice"
         const val RULES = "rules"
         /** A question the Connection page opens by itself, when a notification led here to ask it. */
         const val EXTRA_ASK = "ask"
@@ -120,7 +121,7 @@ class SettingsActivity : Activity() {
             HOME to "Settings", APPEARANCE to "Appearance", NOTIFICATIONS to "Notifications", CONNECTION to "Connection",
             RUNNING to "Keep running", FILES to "Files", ATTACHMENTS to "Attachments", UPDATES to "Updates", ABOUT to "About",
             DIAGNOSTICS to "Diagnostics", ACTIVITY to "Activity", HISTORY to "Chat history",
-            VIBRATION to "Vibration", RULES to "Agent rules",
+            VIBRATION to "Vibration", RULES to "Agent rules", VOICE to "Voice",
         )
     }
 
@@ -421,6 +422,7 @@ class SettingsActivity : Activity() {
             HISTORY -> history()
             VIBRATION -> vibration()
             RULES -> rules()
+            VOICE -> voicePage()
             else -> home()
         }
         if (keepScroll > 0) list.post { list.scrollTo(0, keepScroll) }
@@ -487,6 +489,12 @@ class SettingsActivity : Activity() {
                 "${Shade.chosen(this).label.substringBefore(' ')} · $theme" + (if (bubbles) " · bubbles" else "")),
             Tile(NOTIFICATIONS, IconDrawable.Kind.BELL, "Notifications",
                 if (prefs.getBoolean("notify_preview", true)) "Previews shown" else "Previews hidden"),
+            Tile(VOICE, IconDrawable.Kind.MIC, "Voice", when {
+                !prefs.getBoolean(ChatUi.KEY_VOICE_INPUT, true) -> "Microphone off"
+                prefs.getBoolean(ChatUi.KEY_VOICE_SPEAK, false) -> "Microphone · replies spoken"
+                prefs.getBoolean(ChatUi.KEY_VOICE_OFFLINE, false) -> "Microphone · words on the phone"
+                else -> "Microphone beside Send"
+            }),
             Tile(VIBRATION, IconDrawable.Kind.VIBRATE, "Vibration", when {
                 buttons && replies -> "Buttons and replies"
                 buttons -> "Buttons only"
@@ -642,6 +650,34 @@ class SettingsActivity : Activity() {
             if (Buzz.on(this, Buzz.KEY_REPLIES)) Buzz.reply(this) else say(feel, "Replies are set to arrive without vibration")
         }
         caption("Button ticks also follow the phone's own touch feedback setting.")
+    }
+
+    private fun voicePage() {
+        section("Your words")
+        toggle("Microphone beside Send", ChatUi.KEY_VOICE_INPUT, true, {
+            if (it) "Tap it and talk; the words land in the typing box, where you can correct them"
+            else "The box holds only what you type"
+        })
+        toggle("Words from the phone alone", ChatUi.KEY_VOICE_OFFLINE, false, {
+            if (it) "Nothing leaves the phone, and unusual names come out plainer"
+            else "The phone's speech service may help with the words, which hears names better"
+        })
+        toggle("Send when you stop talking", ChatUi.KEY_VOICE_SEND, false, {
+            if (it) "The words go as soon as you pause, without waiting for a tap"
+            else "The words wait in the box for you to read and send"
+        })
+        section("Your agent's words")
+        toggle("Read replies aloud", ChatUi.KEY_VOICE_SPEAK, false, {
+            if (it) "A new reply is spoken as it arrives, with the phone's own voice"
+            else "Replies arrive silently; hold one to read it aloud"
+        })
+        caption(
+            "The phone's speech service does this: no key and no account, and no bill for you. " +
+                "Switching off Words from the phone alone lets that service hear the audio, which is what " +
+                "makes names and unusual words come out right; with it on, everything stays on the phone. " +
+                "The app listens and the app speaks, never a model, so every model that connects to Blossom " +
+                "Bridge gets the same voice and no agent has to be told about it.",
+        )
     }
 
     private fun rules() {

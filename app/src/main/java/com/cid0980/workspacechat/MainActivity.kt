@@ -71,6 +71,8 @@ class MainActivity : Activity() {
     private enum class Style { AGENT, USER, CARD }
 
     private companion object {
+        /** Android's own dialog for the microphone, asked the first time it is tapped. */
+        const val MIC_PERMISSION = 2
         /** A chat opens with this many messages; the older ones follow in groups, after the page has slid in. */
         const val FIRST_ROWS = 30
         const val EARLIER_ROWS = 12
@@ -234,6 +236,15 @@ class MainActivity : Activity() {
     private val stars by lazy { Stars(this) }
     private var starred = emptySet<Long>()
     private val aloud by lazy { ReadAloud(this) { Toast.makeText(this, "The phone has no voice to read with. Look for text-to-speech in its settings.", Toast.LENGTH_LONG).show() } }
+    /** The user's voice becoming the words of a message; made when the microphone is first tapped. */
+    private var voice: VoiceInput? = null
+    private lateinit var micButton: ImageView
+    /** Whether the microphone beside Send is drawn as listening, so it is only redrawn when that changes. */
+    private var micLook = -1
+    /** What the microphone has put in the box, so the next words replace them instead of piling up. */
+    private var spokenSoFar = ""
+    /** The newest reply that was read aloud, so the same words are not spoken twice. */
+    private var readAloudId = 0L
     private var searchIndex = -1
     private val dayKeyFormat = SimpleDateFormat("yyyyMMdd", Locale.US)
     private val dayTextFormat = SimpleDateFormat("EEE, d MMM", Locale.getDefault())
@@ -516,6 +527,8 @@ class MainActivity : Activity() {
         compact = false; jumpShown = false; gliding = false
         lastUserAckMs = 0L; agentRepliedSince = false
         stoppedArt = null; lastNotice = ChatUi.Notice.NONE; lastNoticeDetail = ""
+        // The microphone and the voice belong to the page that was on screen, not to the next one.
+        voice?.cancel(); spokenSoFar = ""; readAloudId = 0L; micLook = -1
     }
 
     /** The chat a notification asked for, read once and then removed from the intent. */
@@ -982,6 +995,13 @@ class MainActivity : Activity() {
             }
         }
         line.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+        // Talking sits beside Send: tap it and talk, tap it again when the words are enough.
+        micButton = icon(IconDrawable.Kind.MIC, c.accent, "Speak your message").apply {
+            background = InsetDrawable(oval(c.accentSoft), dp(6))
+            press { if (voice?.isListening == true) voice?.stop() else speakMessage() }
+        }
+        line.addView(micButton, LinearLayout.LayoutParams(dp(48), dp(48)).apply { bottomMargin = dp(1) })
+        show(micButton, voiceOnComposer())
         sendButton = icon(IconDrawable.Kind.SEND, c.onAccent, "Send message").apply {
             press { send() }
         }
@@ -1153,6 +1173,95 @@ class MainActivity : Activity() {
             setText(quoteWords, quote.text)
             quoteClose.contentDescription = "Cancel the reply"
         }
+        if (::micButton.isInitialized) {
+            val listening = voice?.isListening == true
+            show(micButton, voiceOnComposer())
+            val look = if (listening) 1 else 0
+            if (look != micLook) {
+                micLook = look
+                micButton.background = InsetDrawable(oval(if (listening) c.accent else c.accentSoft), dp(6))
+                micButton.setImageDrawable(IconDrawable(
+                    IconDrawable.Kind.MIC, if (listening) c.onAccent else c.accent, dp(2).toFloat(),
+                ))
+                micButton.contentDescription = if (listening) "Stop listening" else "Speak your message"
+            }
+            // The box says what the microphone is doing, so a silent phone is never a mystery.
+            val hint = when {
+                listening -> "Listening"
+                shared -> "Write to all your agents"
+                else -> "Reply to your agent"
+            }
+            if (input.hint?.toString() != hint) input.hint = hint
+        }
+    }
+
+    /** The microphone is on the typing box unless Settings, Voice switches it off. */
+    private fun voiceOnComposer(): Boolean =
+        getSharedPreferences("settings", MODE_PRIVATE).getBoolean(ChatUi.KEY_VOICE_INPUT, true)
+
+    /** Starts the microphone, asking Android for it the first time it is needed. */
+    private fun speakMessage() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), MIC_PERMISSION)
+            return
+        }
+        val made = voice ?: VoiceInput(
+            context = this,
+            heard = { words, done -> spokenWords(words, done) },
+            changed = { listening, problem -> micChanged(listening, problem) },
+        ).also { voice = it }
+        spokenSoFar = ""
+        made.start(offlineOnly = getSharedPreferences("settings", MODE_PRIVATE).getBoolean(ChatUi.KEY_VOICE_OFFLINE, false))
+        updateComposer()
+    }
+
+    /** Listening began, or it stopped with a reason worth saying in words. */
+    private fun micChanged(listening: Boolean, problem: String?) {
+        updateComposer()
+        if (listening || problem == null || isFinishing || isDestroyed) return
+        Toast.makeText(this, problem, Toast.LENGTH_LONG).show()
+    }
+
+    /**
+     * The words the microphone heard take the place of what it said before, so a correction made
+     * in the box survives the next words and nothing is said twice.
+     */
+    private fun spokenWords(words: String, done: Boolean) {
+        if (words.isEmpty() || isFinishing || isDestroyed) return
+        val box = input.text.toString()
+        val found = if (spokenSoFar.isEmpty()) -1 else box.indexOf(spokenSoFar)
+        val start = if (found < 0) box.length else found
+        val merged = box.substring(0, start) + words + box.substring(start + if (found < 0) 0 else spokenSoFar.length)
+        spokenSoFar = if (done) "" else words
+        input.setText(merged.trimEnd())
+        input.setSelection(input.length())
+        input.isCursorVisible = true
+        updateComposer()
+        if (!done) return
+        if (getSharedPreferences("settings", MODE_PRIVATE).getBoolean(ChatUi.KEY_VOICE_SEND, false)) send() else showKeyboard(input)
+    }
+
+    /** Reads a reply aloud as it arrives, when Settings, Voice says to. Never for one already spoken. */
+    private fun speakReplySoon(message: JSONObject?) {
+        if (message == null) return
+        if (!getSharedPreferences("settings", MODE_PRIVATE).getBoolean(ChatUi.KEY_VOICE_SPEAK, false)) return
+        val id = message.optLong("id")
+        if (id <= 0L || id == readAloudId) return
+        readAloudId = id
+        val words = message.optString("text")
+        if (words.isEmpty()) return
+        // The reply writes itself out on the page first; the voice follows it, not the other way round.
+        handler.postDelayed({ if (!isFinishing && !isDestroyed) aloud.read(words) }, 900L)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != MIC_PERMISSION) return
+        if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) speakMessage()
+        else Toast.makeText(
+            this, "The microphone is not allowed, so words cannot be heard. Android's Settings for this app can allow it.",
+            Toast.LENGTH_LONG,
+        ).show()
     }
     /** Remember the first visible message, not the agent's read/ack state. */
     private fun saveReadingPosition() {
@@ -2200,6 +2309,7 @@ class MainActivity : Activity() {
         }
         var newReplies = 0
         val newest = if (arriving) (count - 1 downTo rows.size).firstOrNull { data.getJSONObject(it).getString("from") == "agent" } else null
+        if (newest != null) speakReplySoon(data.getJSONObject(newest))
         for (i in rows.size until count) {
             val steps = if (i == newest) ArrayList<Pair<View, TextView>>() else null
             typed = steps; typedFold = null
@@ -3009,6 +3119,6 @@ class MainActivity : Activity() {
             askToLeave()
         }
     }
-    override fun onPause() { ChatService.chatVisible = false; handler.removeCallbacks(tick); closeWheel(); finishTyping(); resumed = false; syncHeaderAnimation(); handler.removeCallbacks(addEarlier); saveDraft(); saveReadingPosition(); super.onPause() }
-    override fun onDestroy() { openList?.dismiss(); chatSheet?.dismiss(); aloud.close(); thumbnails.shutdownNow(); super.onDestroy() }
+    override fun onPause() { voice?.cancel(); ChatService.chatVisible = false; handler.removeCallbacks(tick); closeWheel(); finishTyping(); resumed = false; syncHeaderAnimation(); handler.removeCallbacks(addEarlier); saveDraft(); saveReadingPosition(); super.onPause() }
+    override fun onDestroy() { openList?.dismiss(); chatSheet?.dismiss(); voice?.close(); aloud.close(); thumbnails.shutdownNow(); super.onDestroy() }
 }

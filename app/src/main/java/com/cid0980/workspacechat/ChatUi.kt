@@ -390,6 +390,12 @@ object ChatUi {
 
     const val KEY_REPLY_BUBBLES = "reply_bubbles"
 
+    /** Talking: the microphone beside Send, words from the phone alone, send on a pause, speak replies. */
+    const val KEY_VOICE_INPUT = "voice_input"
+    const val KEY_VOICE_OFFLINE = "voice_offline"
+    const val KEY_VOICE_SEND = "voice_send"
+    const val KEY_VOICE_SPEAK = "voice_speak"
+
     /** A new reply writes itself out word after word. On unless Settings switches it off. */
     const val KEY_TYPE_OUT = "type_out"
     const val TYPE_TICK_MS = 40L
