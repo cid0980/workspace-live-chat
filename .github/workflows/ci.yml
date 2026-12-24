@@ -33,6 +33,13 @@ jobs:
       - name: Test Android DNS resolver patch
         run: GO111MODULE=off go test ./cloudflared_patch
 
+      # The app's own voice is a library the build fetches; it is needed to compile, never to test.
+      - name: Fetch the on-phone speech library
+        run: |
+          mkdir -p app/libs
+          curl -sSLo app/libs/sherpa-onnx.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar
+          echo "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc  app/libs/sherpa-onnx.aar" | sha256sum -c -
+
       - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
         with:
           distribution: temurin

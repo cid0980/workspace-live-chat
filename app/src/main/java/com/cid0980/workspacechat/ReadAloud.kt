@@ -14,6 +14,8 @@ import java.util.Locale
  * than someone reading a page out loud.
  */
 internal class ReadAloud(private val context: Context, private val failed: () -> Unit) {
+    /** The voice carried inside the app, used whenever the build has one. */
+    private val own by lazy { OnDeviceSpeech(context) }
     private var voice: TextToSpeech? = null
     private var ready = false
     private var waiting: String? = null
@@ -23,11 +25,13 @@ internal class ReadAloud(private val context: Context, private val failed: () ->
     /** The phone finished speaking: a call listens again. */
     var done: (() -> Unit)? = null
 
-    val speaking get() = waiting != null || voice?.isSpeaking == true
+    val speaking get() = own.speaking || waiting != null || voice?.isSpeaking == true
 
     fun read(text: String) {
         val words = words(text)
         if (words.isEmpty()) return
+        // The app's own voice speaks first: no engine of the phone's is asked for anything.
+        if (own.available()) { spoken = words; own.speak(words); return }
         if (ready) { speak(words); return }
         waiting = words
         if (voice == null) voice = TextToSpeech(context.applicationContext) { result ->
@@ -73,9 +77,9 @@ internal class ReadAloud(private val context: Context, private val failed: () ->
     /** Picks up a voice chosen in Settings while this engine is already running. */
     fun refreshVoice() { val engine = voice; if (ready && engine != null) settle(engine) }
 
-    fun stop() { waiting = null; spoken = ""; voice?.stop() }
+    fun stop() { own.stop(); waiting = null; spoken = ""; voice?.stop() }
 
-    fun close() { waiting = null; spoken = ""; voice?.shutdown(); voice = null; ready = false }
+    fun close() { own.close(); waiting = null; spoken = ""; voice?.shutdown(); voice = null; ready = false }
 
     companion object {
         /** What is worth hearing: the words without their marks, no code, and an address by its name only. */

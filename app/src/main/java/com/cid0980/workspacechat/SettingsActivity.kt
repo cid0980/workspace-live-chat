@@ -674,9 +674,16 @@ class SettingsActivity : Activity() {
             if (it) "A new reply is spoken as it arrives, with the phone's own voice"
             else "Replies arrive silently; hold one to read it aloud"
         })
-        // Every voice the phone has, by name, each played when it is tapped; the one you keep is ticked.
+        // The voice carried in the app speaks first; the phone's own voices come after it, as a choice.
         section("The voice you hear")
         val preview = "Hello. This is how I will answer you. Say something, and I will reply."
+        if (OnDeviceSpeech.available(this)) {
+            line(OnDeviceSpeech.name(this), "Carried in the app, spoken on the phone, no key and nothing sent anywhere · tap to hear it",
+                glyph(IconDrawable.Kind.CHECK, palette.accent)) {
+                previewer.refreshVoice()
+                previewer.read(preview)
+            }
+        }
         val waiting = line("The phone's voices", "Looking for them…", glyph(IconDrawable.Kind.VOICE, muted), null)
         VoiceChoice.list(this) { found -> runOnUiThread {
             if (page != VOICE) return@runOnUiThread

@@ -52,6 +52,22 @@ jobs:
           cp -r "$RUNNER_TEMP/model/vosk-model-small-en-in-0.4" app/src/main/assets/model-en-in
           du -sh app/src/main/assets/model-en-in
 
+      # The app's own voice: sherpa-onnx (Apache-2.0) and a Piper voice, both pinned and unpacked into
+      # the assets here. The phone's text-to-speech is then never asked for anything.
+      - name: Put the app's own voice into the app
+        run: |
+          mkdir -p app/libs app/src/main/assets/tts
+          curl -sSLo app/libs/sherpa-onnx.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar
+          echo "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc  app/libs/sherpa-onnx.aar" | sha256sum -c -
+          curl -sSLo "$RUNNER_TEMP/voice.tar.bz2" https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-amy-medium.tar.bz2
+          echo "9a5d1fc497f85e8022b785bff5f8105203b1e33099ee6265203efc70b0cb0264  $RUNNER_TEMP/voice.tar.bz2" | sha256sum -c -
+          curl -sSLo app/src/main/assets/tts/lexicon-en-us.txt https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt
+          echo "8b67ae549a465eee78f92ecb74644ad90c3c58ce65f19c68baf85878a10ef73a  app/src/main/assets/tts/lexicon-en-us.txt" | sha256sum -c -
+          tar -xjf "$RUNNER_TEMP/voice.tar.bz2" -C "$RUNNER_TEMP"
+          cp "$RUNNER_TEMP"/vits-piper-en_US-amy-medium/*.onnx app/src/main/assets/tts/model.onnx
+          cp "$RUNNER_TEMP"/vits-piper-en_US-amy-medium/tokens.txt app/src/main/assets/tts/tokens.txt
+          du -sh app/src/main/assets/tts app/libs/sherpa-onnx.aar
+
       - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
         with:
           distribution: temurin

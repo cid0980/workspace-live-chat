@@ -57,6 +57,8 @@ dependencies {
     implementation("com.github.mwiede:jsch:2.28.9")
     // Hearing on the phone itself, for a call: the words are recognised here and nothing is sent anywhere.
     implementation("com.alphacephei:vosk-android:0.3.75")
+    // The app's own voice: sherpa-onnx, whose library and voice are fetched by the build workflow.
+    implementation(files("libs/sherpa-onnx.aar"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
 }
