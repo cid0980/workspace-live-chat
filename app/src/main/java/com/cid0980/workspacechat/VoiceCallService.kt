@@ -33,6 +33,8 @@ class VoiceCallService : Service() {
         private const val NOTIFICATION = 41
         /** How long to wait before the microphone is opened again after it stopped. */
         private const val AGAIN_MS = 350L
+        /** How long after the voice stops its own tail is still arriving through the microphone. */
+        private const val STILL_ECHO_MS = 2_500L
         /** How often a new reply is looked for while a call runs. */
         private const val WATCH_MS = 700L
 
@@ -135,6 +137,10 @@ class VoiceCallService : Service() {
 
     private fun preferences() = getSharedPreferences("settings", MODE_PRIVATE)
 
+    /** When the voice was last heard speaking, and what it was saying, so its own tail is recognised. */
+    private var voiceAt = 0L
+    private var voiceSaid = ""
+
     private fun listenAgain(delayMs: Long = 0L) {
         handler.removeCallbacks(listen)
         handler.postDelayed(listen, delayMs)
@@ -161,11 +167,18 @@ class VoiceCallService : Service() {
     private fun onHeard(words: String, done: Boolean) {
         val said = words.trim()
         if (chat < 0 || said.isEmpty()) return
+        val now = System.currentTimeMillis()
         // Its own voice reaching the microphone is not the user speaking.
         if (aloud.speaking) {
+            voiceAt = now
+            voiceSaid = aloud.spoken
             if (!ReadAloud.echoes(said, aloud.spoken)) aloud.stop()
             return
         }
+        // The microphone goes on hearing for a moment after the voice stops: the tail of the reply it
+        // was reading arrives as words of its own, and those are not the user talking. This is what
+        // turned a read reply into a message from the user's side, so it is dropped rather than sent.
+        if (now - voiceAt < STILL_ECHO_MS && ReadAloud.echoes(said, voiceSaid.ifEmpty { aloud.spoken })) return
         if (!done) return
         val inbox = ChatService.sharedInbox(this, chat)
         runCatching { ChatUi.parts(said).forEach { part -> inbox.add("user", part, false) } }

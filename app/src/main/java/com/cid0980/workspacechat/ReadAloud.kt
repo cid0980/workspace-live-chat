@@ -152,8 +152,10 @@ internal class ReadAloud(private val context: Context, private val failed: () ->
             val spoke = words(speakingWords).toSet()
             val heard = words(heardWords)
             if (spoke.isEmpty() || heard.isEmpty()) return false
+            // A small speech model mishears an echo badly, so a fifth of the words being the ones that
+            // were just spoken is enough to call it the app's own voice rather than the user's.
             val known = heard.count { it in spoke }
-            return known.toFloat() / heard.size >= .7f
+            return known.toFloat() / heard.size >= .5f
         }
     }
 }
