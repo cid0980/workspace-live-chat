@@ -25,6 +25,11 @@ internal class ReadAloud(private val context: Context, private val failed: () ->
     /** The phone finished speaking: a call listens again. */
     var done: (() -> Unit)? = null
 
+    init { runCatching { own.warm() } }
+
+    /** Loads the voice before it is needed, so a reply is spoken at once instead of a few seconds later. */
+    fun warm() { runCatching { own.warm() } }
+
     val speaking get() = own.speaking || waiting != null || voice?.isSpeaking == true
 
     fun read(text: String) {

@@ -30,6 +30,15 @@ internal class OnDeviceSpeech(private val context: Context) {
     /** True when this build carries a voice of its own. */
     fun available(): Boolean = available(context)
 
+    /**
+     * Loads the voice now, on its own thread, so the first words of a reply are not held up by it.
+     * Opening a voice this size takes a few seconds; doing it while the user is still reading is free.
+     */
+    fun warm() {
+        if (!available()) return
+        worker.execute { if (engine == null) runCatching { open() }.onSuccess { engine = it } }
+    }
+
     fun speak(text: String) {
         if (text.isBlank()) return
         stop()

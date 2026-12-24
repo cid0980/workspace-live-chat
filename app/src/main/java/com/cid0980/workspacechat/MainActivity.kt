@@ -403,6 +403,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The voice is opened now, in the background, so the first reply is spoken at once rather than
+        // after the few seconds it takes to load a voice of this size.
+        aloud.warm()
         ChatService.loadChat(this)
         ChatService.initializeReplyCursors(this)
         // A reply notification opens the chat it belongs to. The request is used once, so a later switch is not undone.
