@@ -48,7 +48,14 @@ internal class OnDeviceVoice(
             return
         }
         model = prepared
-        val engine = runCatching { Recognizer(prepared, SAMPLE_RATE.toFloat()) }.getOrElse {
+        val engine = runCatching {
+            Recognizer(prepared, SAMPLE_RATE.toFloat()).apply {
+                // Wait longer before calling a sentence finished, so a breath or a slow word does not
+                // cut the user off in the middle of it. The model's default ends after half a second.
+                runCatching { setEndpointerMode(Recognizer.EndpointerMode.LONG) }
+                runCatching { setEndpointerDelays(5.0f, 1.2f, 30.0f) }
+            }
+        }.getOrElse {
             changed(false, "The phone's own speech could not be started.")
             return
         }
@@ -130,14 +137,18 @@ internal class OnDeviceVoice(
     private fun recorder(): AudioRecord {
         val least = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val size = maxOf(least, SAMPLE_RATE / 5 * 2)
-        val record = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size,
-        )
-        if (record.state != AudioRecord.STATE_INITIALIZED) {
+        // Voice communication is the source that carries the phone's echo cancellation and noise
+        // suppression, so the words are clearer and the app's own voice comes back quieter. Some
+        // phones refuse it; then the plain recognition source is used, which is what worked before.
+        for (source in intArrayOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.VOICE_RECOGNITION)) {
+            val record = AudioRecord(
+                source, SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size,
+            )
+            if (record.state == AudioRecord.STATE_INITIALIZED) return record
             record.release()
-            throw IOException("The microphone could not be opened.")
         }
+        throw IOException("The microphone could not be opened.")
         return record
     }
 
