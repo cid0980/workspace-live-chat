@@ -52,7 +52,9 @@ internal class OnDeviceVoice(
             Recognizer(prepared, SAMPLE_RATE.toFloat()).apply {
                 // Wait longer before calling a sentence finished, so a breath or a slow word does not
                 // cut the user off in the middle of it. The model's default ends after half a second.
-                runCatching { setEndpointerMode(Recognizer.EndpointerMode.LONG) }
+                // 2 is the long endpointer mode. The library keeps that constant inside an inner class,
+                // which the Kotlin compiler is fussy about, so the number is written out.
+                runCatching { setEndpointerMode(2) }
                 runCatching { setEndpointerDelays(5.0f, quiet(context), 60.0f) }
             }
         }.getOrElse {
