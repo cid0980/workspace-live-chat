@@ -103,7 +103,8 @@ internal class ReadAloud(private val context: Context, private val failed: () ->
                 } ?: continue
                 val clean = spoken(line)
                 if (clean.isEmpty()) continue
-                if (block is RichText.Item) { listed.add(clean); continue }
+                // Each item loses its full stop, since the list becomes one sentence.
+                if (block is RichText.Item) { listed.add(clean.trimEnd('.', ',')); continue }
                 flush()
                 if (said.isNotEmpty()) said.append(' ')
                 said.append(clean)
