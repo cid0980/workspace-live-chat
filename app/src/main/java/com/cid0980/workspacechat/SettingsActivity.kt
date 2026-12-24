@@ -112,6 +112,8 @@ class SettingsActivity : Activity() {
         /** A question the Connection page opens by itself, when a notification led here to ask it. */
         const val EXTRA_ASK = "ask"
         const val ASK_ROTATE = "rotate"
+        /** The release can carry a bundled voice, so a hundred megabytes is normal. Four hundred is only a guard against nonsense. */
+        private const val MAX_UPDATE_BYTES = 400_000_000L
         private const val COPIED_MS = 1800L
         private const val SAID_MS = 4000L
         /** Title of a row, or colour of a button, that takes something away. */
@@ -1270,13 +1272,13 @@ class SettingsActivity : Activity() {
                 val file=File(cacheDir,"updates/Blossom-Bridge-arm64.apk")
                 file.parentFile?.mkdirs()
                 val total = connection.contentLengthLong
-                require(total <= 80_000_000L) { "APK too large" }
+                require(total <= MAX_UPDATE_BYTES) { "APK too large" }
                 var lastReport = 0L
                 connection.inputStream.use { input -> file.outputStream().use { output ->
                     val buf=ByteArray(32768);var size=0L
                     while(true) {
                         val n=input.read(buf);if(n<0)break
-                        size+=n;require(size<=80_000_000) {"APK too large"};output.write(buf,0,n)
+                        size+=n;require(size<=MAX_UPDATE_BYTES) {"APK too large"};output.write(buf,0,n)
                         val now = android.os.SystemClock.elapsedRealtime()
                         if (lastReport == 0L || now - lastReport >= 1000L) {
                             lastReport = now
