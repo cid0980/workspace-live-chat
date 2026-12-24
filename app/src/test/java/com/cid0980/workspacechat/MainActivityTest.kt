@@ -1535,8 +1535,22 @@ class MainActivityTest {
 
     @Test
     fun aReplyIsReadWithoutItsMarksAndCode() {
-        assertEquals("Plan\nRead the notes\nMore at github.com", ReadAloud.words("# Plan\n- Read the **notes**\n\n```\nrm -rf x\n```\nMore at https://github.com/cid0980/x?y=1"))
+        // What is spoken is written for the ear: sentences, not the lines of a page.
+        assertEquals("Plan. Read the notes. More at github.com.", ReadAloud.words("# Plan\n- Read the **notes**\n\n```\nrm -rf x\n```\nMore at https://github.com/cid0980/x?y=1"))
         assertEquals("", ReadAloud.words("```\ncode\n```"))
+        // A list is one sentence rather than a list read out.
+        assertEquals("First, second, and third.", ReadAloud.words("- First\n- Second\n- Third"))
+        assertEquals("Two of them, and the last.", ReadAloud.words("- Two of them\n- the last"))
+    }
+
+    @Test
+    fun aCallDoesNotAnswerItsOwnVoice() {
+        // Its own reading reaching the microphone is ignored, and anything else is the user speaking.
+        assertTrue(ReadAloud.echoes("read the notes", "Please read the notes now."))
+        assertFalse(ReadAloud.echoes("no stop that", "Please read the notes now."))
+        assertFalse(ReadAloud.echoes("", "Please read the notes now."))
+        // A call can end reading short but never answers itself.
+        assertTrue(ReadAloud.echoes("Please read the notes", "please read the notes"))
     }
 
     @Test
